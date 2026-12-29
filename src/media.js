@@ -77,6 +77,20 @@ export class Navidrome {
     return fetchChecked(this.endpoint('stream',{id:validateId(id),format:'raw'}),{signal},this.fetcher);
   }
 }
+const textSubtitleCodecs=new Set(['srt','subrip','ass','ssa','vtt','webvtt','text','mov_text','ttml','smi','sami']);
+const trackIndex=value=>Number.isSafeInteger(value)&&value>=0&&value<=65535;
+const textSubtitle=stream=>stream.IsTextSubtitleStream===true||(stream.IsTextSubtitleStream!==false&&textSubtitleCodecs.has(String(stream.Codec||'').toLowerCase()));
+function trackInfo(stream) {
+  const language=/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})?$/.test(stream.Language||'')?stream.Language:'und';
+  const codec=String(stream.Codec||'').replace(/[^a-zA-Z0-9_.-]/g,'').slice(0,16).toUpperCase();
+  const label=String(stream.DisplayTitle||stream.Title||'').replace(/https?:\/\/\S+/gi,'').replace(/[\r\n]+/g,' ').trim().slice(0,100);
+  return {index:stream.Index,language,label:label||[language==='und'?'Piste '+stream.Index:language,codec].filter(Boolean).join(' · '),...(stream.IsForced?{forced:true}:{})};
+}
+function mediaSource(item) {
+  const source=item.MediaSources?.[0];
+  if(!source?.Id)throw new MediaError('Aucune source vidéo disponible');
+  return {source,streams:(Array.isArray(source.MediaStreams)&&source.MediaStreams.length?source.MediaStreams:Array.isArray(item.MediaStreams)?item.MediaStreams:[]).filter(s=>s&&trackIndex(s.Index))};
+}
 export class Jellyfin {
   constructor(config, fetcher = fetch) {
     this.config=config; this.fetcher=fetcher; this.token=null; this.uid=null; this.loginPromise=null;
@@ -156,12 +170,28 @@ export class Jellyfin {
     if(this.config.apiKey)item.searchParams.set('UserId',this.uid);
     return (await this.request(item)).json();
   }
-  async playback(id) {
+  async tracks(id) {
+    const item=await this.getItem(validateId(id));this.item(item);
+    const {source,streams}=mediaSource(item);
+    const audio=streams.filter(s=>s.Type==='Audio').map(trackInfo);
+    const subtitles=streams.filter(s=>s.Type==='Subtitle').map(s=>({...trackInfo(s),method:textSubtitle(s)?'text':'burn'}));
+    const defaultAudio=audio.find(s=>s.index===source.DefaultAudioStreamIndex)?.index??audio[0]?.index??null;
+    return {audio,subtitles,defaultAudio};
+  }
+  async subtitle(id,index) {
+    id=validateId(id);
+    const item=await this.getItem(id);this.item(item);
+    const {source,streams}=mediaSource(item);
+    if(!trackIndex(index)||!streams.some(s=>s.Index===index&&s.Type==='Subtitle'&&textSubtitle(s)))throw new MediaError('Sous-titre texte indisponible',400);
+    return this.base('Videos/'+id+'/'+validateId(source.Id)+'/Subtitles/'+index+'/0/Stream.vtt');
+  }
+  async playback(id,{audioIndex=null,burnSubtitleIndex=null}={}) {
     id=validateId(id);
     const item=await this.getItem(id);
     this.item(item);
-    const source=item.MediaSources?.[0];
-    if (!source) throw new MediaError('Aucune source vidéo disponible');
+    const {source,streams}=mediaSource(item);
+    if(audioIndex!==null&&(!trackIndex(audioIndex)||!streams.some(s=>s.Index===audioIndex&&s.Type==='Audio')))throw new MediaError('Piste audio indisponible',400);
+    if(burnSubtitleIndex!==null&&(!trackIndex(burnSubtitleIndex)||!streams.some(s=>s.Index===burnSubtitleIndex&&s.Type==='Subtitle'&&!textSubtitle(s))))throw new MediaError('Sous-titre à incruster indisponible',400);
     const url=this.base('Videos/'+id+'/master.m3u8');
     url.search=new URLSearchParams({
       UserId:this.uid, DeviceId:'discord-media-hub', MediaSourceId:source.Id,
@@ -169,8 +199,16 @@ export class Jellyfin {
       VideoBitrate:String(this.config.maxBitrate), AudioBitrate:'128000', MaxWidth:'1280',
       MaxHeight:'720', SegmentContainer:'ts', MinSegments:'1', BreakOnNonKeyFrames:'false',
       RequireAvc:'true', EnableAutoStreamCopy:'true', AllowVideoStreamCopy:'true', AllowAudioStreamCopy:'true',
-      TranscodingMaxAudioChannels:'2', AudioStreamIndex:String(source.DefaultAudioStreamIndex ?? source.MediaStreams?.find(s=>s.Type==='Audio')?.Index ?? 1)
+      TranscodingMaxAudioChannels:'2'
     });
+    const audio=audioIndex??source.DefaultAudioStreamIndex??streams.find(s=>s.Type==='Audio')?.Index;
+    if(trackIndex(audio))url.searchParams.set('AudioStreamIndex',String(audio));
+    if(burnSubtitleIndex!==null){
+      url.searchParams.set('SubtitleStreamIndex',String(burnSubtitleIndex));
+      url.searchParams.set('SubtitleMethod','Encode');
+      url.searchParams.set('AllowVideoStreamCopy','false');
+      url.searchParams.set('EnableAutoStreamCopy','false');
+    }
     return url;
   }
 }

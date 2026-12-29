@@ -22,18 +22,33 @@
       </nav>
       <section id="cinema">
         <div class="cinema-grid">
-          <div class="player-panel">
+          <div class="player-panel cinema-player" id="cinemaPlayer">
             <div class="screen" id="screen">
               <video id="video" playsinline preload="metadata"></video>
               <div id="emptyVideo" class="screen-empty"><div class="play-icon">▶</div><strong>La salle est prête.</strong><span>Choisis un film pour lancer la séance.</span></div>
+              <div class="screen-badges"><span id="playStatus" class="live-dot">En attente</span><span id="videoQuality" class="quality-badge" hidden></span></div>
             </div>
-            <div class="player-info"><div><p class="eyebrow">SÉANCE PARTAGÉE</p><h2 id="nowTitle">Aucune vidéo</h2><p id="hostLabel" class="muted">En attente de l'organisateur</p></div><div class="live-dot" id="playStatus">En attente</div></div>
-            <div class="controls">
-              <button id="toggleVideo" class="primary" disabled>Lecture</button>
-              <input id="seek" type="range" min="0" max="1" value="0" step="1" aria-label="Position vidéo" disabled>
-              <span id="time" class="mono">0:00 / 0:00</span>
-              <label class="volume">Volume <input id="volume" type="range" min="0" max="1" value="1" step=".05" aria-label="Volume"></label>
-              <button id="fullscreen" class="secondary" disabled>Plein écran</button>
+            <div class="player-info"><div><h2 id="nowTitle">Aucune vidéo</h2><p id="hostLabel" class="muted">En attente de l'organisateur</p></div></div>
+            <div class="controls cinema-controls">
+              <div class="timeline">
+                <span id="elapsed" class="mono">0:00</span>
+                <input id="seek" type="range" min="0" max="1" value="0" step="1" aria-label="Position vidéo" disabled>
+                <span id="duration" class="mono">0:00</span>
+              </div>
+              <div class="controlbar">
+                <button id="back10" class="icon-control" title="Reculer de 10 secondes" aria-label="Reculer de 10 secondes" disabled>↶ 10</button>
+                <button id="toggleVideo" class="primary play-button" disabled>Lecture</button>
+                <button id="forward10" class="icon-control" title="Avancer de 10 secondes" aria-label="Avancer de 10 secondes" disabled>10 ↷</button>
+                <div class="control-spacer"></div>
+                <button id="mute" class="icon-control" aria-label="Couper le son" aria-pressed="false" title="Couper le son">🔊</button>
+                <label class="volume"><input id="volume" type="range" min="0" max="1" value="1" step=".05" aria-label="Volume"></label>
+                <button id="fullscreen" class="secondary" aria-pressed="false" disabled>Plein écran</button>
+              </div>
+              <div class="track-settings">
+                <label>Audio <select id="audioTrack" disabled><option value="">Piste d’origine</option></select></label>
+                <label>Sous-titres <select id="subtitleTrack" disabled><option value="">Désactivés</option></select></label>
+              </div>
+              <p id="trackNotice" class="track-notice" role="status" hidden></p>
             </div>
           </div>
           <div class="catalog">

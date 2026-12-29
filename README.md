@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.1.7 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.1.8 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.7` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.8` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -34,7 +34,7 @@ Si tu as cloné ce dépôt plutôt que téléchargé les assets, utilise `docker
 4. **OAuth2** : récupère le Client Secret. Il est nécessaire pour le cinéma, pas pour un bot musique seul.
 5. **Installation** : autorise Guild Install, avec les scopes `bot` et `applications.commands`. Permissions : View Channels, Connect, Speak, Send Messages, Read Message History (pour retrouver le panneau), Attach Files (pour les pochettes, facultatif). Ne donne pas Administrator. Utilise le lien d'installation pour ajouter le bot au serveur de ton choix.
 6. Active le mode développeur de Discord (Paramètres utilisateur → Avancé), puis copie l'identifiant de ton serveur. Recommandé : crée un rôle « Media Hub », attribue-le aux utilisateurs autorisés, puis copie l'identifiant du rôle.
-7. Si tu veux le cinéma, active les **Activities** dans les paramètres de l'application (Enable Activities). Dans **URL Mappings**, associe le préfixe `/` à `discord-media-hub.ton-domaine.fr` (sans `https://`). Pour les premiers tests, utilise les paramètres de développement/test de l'Activity et invite tes testeurs selon les restrictions du portail.
+7. Dans OAuth2 → Redirects, ajoute `https://127.0.0.1` (URL de redirection fictive pour l’Embedded App SDK). Si tu veux le cinéma, active les **Activities** dans les paramètres de l'application (Enable Activities). Dans **URL Mappings**, associe le préfixe `/` à `discord-media-hub.ton-domaine.fr` (sans `https://`). Pour les premiers tests, utilise les paramètres de développement/test de l'Activity et invite tes testeurs selon les restrictions du portail.
 
 ## 2. Préparer tes serveurs média
 
@@ -149,6 +149,12 @@ docker exec swag nginx -s reload
 6. Choisis une vidéo, puis « Activer le lecteur ». Chaque spectateur doit activer son lecteur une fois pour lever les restrictions de lecture automatique. Le premier participant est l'organisateur et contrôle la sélection, la lecture et le déplacement. Si l'organisateur quitte le vocal, un autre participant peut prendre la main.
 
 Le backend sert les manifests et segments HLS via des références temporaires relatives au proxy de l’Activity ; aucune clé d'accès, aucun chemin de fichier ni URL originale Jellyfin n'est envoyé volontairement au navigateur. Les commentaires et métadonnées HLS superflus sont filtrés, ainsi que les références hors de la vidéo choisie. Le dashboard Discord ne publie pas de lien externe. L'Activity nécessite cependant une adresse HTTPS accessible par Discord : son domaine et les URL temporaires du proxy peuvent être découverts. Utilise un domaine dédié au Media Hub et une adresse Jellyfin interne si tu souhaites garder ton domaine Jellyfin privé. Ce mécanisme n'est pas un DRM et ne garantit pas qu'un spectateur autorisé ne pourra jamais examiner ou partager ses requêtes de lecture. Le contrôle vérifie que l'utilisateur reste dans le vocal autorisé. Limite de 200 sessions actives ; les sessions, files d'attente et séances sont en mémoire et réinitialisées lors du redémarrage du conteneur.
+
+### Lecteur cinéma : audio, sous-titres et agrandissement
+
+Le lecteur propose un mode agrandi (plein écran natif lorsque le client l'autorise, sinon agrandissement dans le cadre Discord), une barre de progression, des sauts de dix secondes pour l'organisateur, le volume local et les pistes audio/sous-titres propres à chaque spectateur. Échap permet de quitter le mode agrandi. Pour utiliser tout l'écran lorsque Discord bloque l'API plein écran, agrandis d'abord l'Activity avec les contrôles du client Discord s'ils sont disponibles.
+
+Les sous-titres texte sont convertis en WebVTT par Jellyfin et transmis via des références opaques, sans recharger la vidéo. Les pistes graphiques (PGS, VobSub…) sont proposées en incrustation, ce qui requiert un transcodage vidéo et peut augmenter la charge du serveur. Choisir une piste audio recharge le flux individuel ; la lecture se resynchronise sur l'organisateur. Les pistes dépendent du fichier et de la capacité de transcodage réelle de Jellyfin. Aucun domaine ou identifiant Jellyfin n'est ajouté au navigateur.
 
 ### Dépannage : « L’application ne répond plus » ou « Échec de l’interaction » après /cinema
 

@@ -9,6 +9,7 @@ const SESSION_TTL=8*3600e3;
 const token=()=>randomBytes(32).toString('base64url');
 function error(message,status=400){return Object.assign(new Error(message),{status});}
 function validQuery(q){return String(q||'').trim().slice(0,120);}
+function optionalTrack(value){if(value===undefined||value===null)return null;if(!Number.isSafeInteger(value)||value<0||value>65535)throw error('Piste invalide.',400);return value;}
 export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
   const app=express();app.disable('x-powered-by');
   const rooms=new Rooms(),tickets=new Tickets(),sessions=new Map();
@@ -77,20 +78,40 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
     rooms.control(s.channel,s.user,req.body?.action,req.body?.position);
     res.json(rooms.snapshot(s.channel,s.user));
   });
+  app.get('/api/room/tracks',auth,async(req,res)=>{
+    const s=req.session,r=rooms.get(s.channel),version=r.mediaVersion;
+    if(!r.item||version!==req.query.mediaVersion)throw error('Vidéo modifiée.',409);
+    const tracks=await jellyfin.tracks(r.item.id);
+    if(rooms.get(s.channel).mediaVersion!==version)throw error('Vidéo modifiée.',409);
+    res.json(tracks);
+  });
   app.post('/api/room/stream',auth,async(req,res)=>{
-    const s=req.session,r=rooms.get(s.channel);
-    if(!r.item||r.mediaVersion!==req.body?.mediaVersion)throw error('Vidéo modifiée.',409);
-    if(s.playback?.version!==r.mediaVersion) {
+    const s=req.session,r=rooms.get(s.channel),version=r.mediaVersion;
+    if(!r.item||version!==req.body?.mediaVersion)throw error('Vidéo modifiée.',409);
+    const audioIndex=optionalTrack(req.body?.audioIndex),burnSubtitleIndex=optionalTrack(req.body?.burnSubtitleIndex);
+    const key=JSON.stringify([audioIndex,burnSubtitleIndex]);
+    const sequence=s.streamSequence=(s.streamSequence||0)+1;
+    if(s.playback?.version!==version||s.playback.key!==key||!tickets.get(s.playback.ticket)) {
+      const url=await jellyfin.playback(r.item.id,{audioIndex,burnSubtitleIndex});
+      if(rooms.get(s.channel).mediaVersion!==version||s.streamSequence!==sequence)throw error('Vidéo modifiée.',409);
       tickets.revokeSession(req.sessionId);
-      const url=await jellyfin.playback(r.item.id);
-      if(rooms.get(s.channel).mediaVersion!==req.body.mediaVersion)throw error('Vidéo modifiée.',409);
-      const mediaToken=tickets.issue(req.sessionId,r.mediaVersion,url);
-      s.playback={version:r.mediaVersion,ticket:mediaToken};
+      const mediaToken=tickets.issue(req.sessionId,version,url);
+      s.playback={version,key,ticket:mediaToken};
     }
     res.json({url:'./media/'+s.playback.ticket+'.m3u8'});
   });
+  app.post('/api/room/subtitle',auth,async(req,res)=>{
+    const s=req.session,r=rooms.get(s.channel),version=r.mediaVersion;
+    if(!r.item||version!==req.body?.mediaVersion)throw error('Vidéo modifiée.',409);
+    const index=optionalTrack(req.body?.index);
+    if(index===null)throw error('Sous-titre invalide.',400);
+    const url=await jellyfin.subtitle(r.item.id,index);
+    if(rooms.get(s.channel).mediaVersion!==version)throw error('Vidéo modifiée.',409);
+    const ticket=tickets.issue(req.sessionId,version,url);
+    res.json({url:'./media/'+ticket+'.vtt'});
+  });
   app.get('/api/media/:ticket',async(req,res)=>{
-    req.params.ticket=req.params.ticket.replace(/\.m3u8$/,'');
+    req.params.ticket=req.params.ticket.replace(/\.(?:m3u8|vtt)$/,'');
     await serveHls(req,res,{tickets,jellyfin,check,rooms});
   });
   app.get('/api/music/search',auth,async(req,res)=>{

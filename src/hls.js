@@ -67,6 +67,16 @@ export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
     const r=await jellyfin.request(entry.url,{signal:abort.signal,headers:req.headers.range?{Range:req.headers.range}:{}});
     const type=r.headers.get('content-type')||'application/octet-stream';
     res.set('Cache-Control','private, no-store');
+    if(/\/Subtitles\/\d+\/0\/Stream\.vtt$/i.test(entry.url.pathname)) {
+      // Only a bounded, valid WebVTT document can leave this endpoint; no upstream error body is forwarded.
+      if(!r.body||Number(r.headers.get('content-length'))>4*1024*1024){await r.body?.cancel();throw new MediaError('Sous-titre trop volumineux');}
+      const reader=r.body.getReader(),chunks=[];let total=0;
+      try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>4*1024*1024){await reader.cancel();throw new MediaError('Sous-titre trop volumineux');}chunks.push(Buffer.from(value));}}finally{reader.releaseLock();}
+      const vtt=Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/,'');
+      if(!/^WEBVTT(?:[ \t].*)?(?:\r?\n|$)/.test(vtt))throw new MediaError('Sous-titre indisponible');
+      const cleaned=vtt.split(/\r?\n\r?\n/).filter(block=>!/^\s*(?:NOTE(?:[ \t]|\r?\n|$)|STYLE(?:\r?\n|$))/.test(block)).join('\n\n');
+      return res.type('text/vtt').send(cleaned);
+    }
     if(entry.url.pathname.endsWith('.m3u8') || /mpegurl/i.test(type)) {
       const manifest=await r.text();
       const rewritten=rewriteManifest(manifest,entry.url,url=>{

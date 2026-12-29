@@ -20,10 +20,8 @@ export function readConfig(env = process.env) {
     return value.href.replace(/\/$/, '');
   }
   const cinema=env.ENABLE_CINEMA!=='false',music=env.ENABLE_MUSIC!=='false';
-  const bitrate=Number(env.JELLYFIN_MAX_BITRATE||4000000);
   const port=Number(env.PORT||3000);
   if(!Number.isInteger(port)||port<1||port>65535)fail('PORT invalide.');
-  if(!Number.isFinite(bitrate)||bitrate<500000||bitrate>20000000)fail('JELLYFIN_MAX_BITRATE doit être compris entre 500000 et 20000000.');
   if(!cinema&&!music)fail('Active au moins un module.');
   function displayName(key,fallback) {
     const value=(env[key]||'').trim().replace(/\s+/g,' ');
@@ -52,7 +50,7 @@ export function readConfig(env = process.env) {
     if(apiKey&&userId&&!/^(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$/.test(userId))fail('JELLYFIN_USER_ID doit être un identifiant Jellyfin valide.');
     // The server-wide API key has no user identity. Always scope playback to an explicitly chosen account.
     if(apiKey&&!username&&!userId)fail('Avec JELLYFIN_API_KEY, renseigne JELLYFIN_USER (nom du compte dédié, sans mot de passe) ou JELLYFIN_USER_ID.');
-    jellyfin={url:url('JELLYFIN_URL'),maxBitrate:bitrate,apiKey,username:apiKey?username:required('JELLYFIN_USER'),password:apiKey?'':required('JELLYFIN_PASSWORD'),userId:apiKey?userId:''};
+    jellyfin={url:url('JELLYFIN_URL'),apiKey,username:apiKey?username:required('JELLYFIN_USER'),password:apiKey?'':required('JELLYFIN_PASSWORD'),userId:apiKey?userId:''};
   }
   const navidrome=music?{url:url('NAVIDROME_URL'),apiKey:env.NAVIDROME_API_KEY?.trim(),username:env.NAVIDROME_USER?.trim(),password:env.NAVIDROME_PASSWORD}:null;
   if(navidrome&&!navidrome.apiKey&&(!navidrome.username||!navidrome.password))fail('Navidrome : renseigne NAVIDROME_API_KEY ou NAVIDROME_USER et NAVIDROME_PASSWORD.');

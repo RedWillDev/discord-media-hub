@@ -16,7 +16,7 @@ test('pistes Jellyfin filtrées, VTT texte et incrustation PGS, aucun chemin pri
   assert.deepEqual(tracks.audio.map(t=>t.index),[1,2]);assert.equal(tracks.defaultAudio,1);
   assert.deepEqual(tracks.subtitles.map(t=>[t.index,t.method]),[[3,'text'],[4,'burn']]);assert.ok(!JSON.stringify(tracks).includes('/private'));assert.ok(!JSON.stringify(tracks).includes('/secret'));
   const sub=await jelly.subtitle(item.Id,3);assert.equal(sub.pathname,'/Videos/abc/media/Subtitles/3/0/Stream.vtt');assert.ok(!sub.href.includes('SECRET'));await assert.rejects(jelly.subtitle(item.Id,4),/indisponible/);
-  const stream=await jelly.playback(item.Id,{audioIndex:2,burnSubtitleIndex:4});assert.equal(stream.searchParams.get('AudioStreamIndex'),'2');assert.equal(stream.searchParams.get('SubtitleStreamIndex'),'4');assert.equal(stream.searchParams.get('SubtitleMethod'),'Encode');assert.equal(stream.searchParams.get('AllowVideoStreamCopy'),'false');
+  const stream=await jelly.playback(item.Id,{audioIndex:2});assert.equal(stream.searchParams.get('AudioStreamIndex'),'2');assert.equal(stream.searchParams.get('SubtitleStreamIndex'),'-1');assert.equal(stream.searchParams.has('SubtitleMethod'),false);assert.equal(stream.searchParams.get('VideoCodec'),'copy');assert.equal(stream.searchParams.get('AudioCodec'),'copy');await assert.rejects(jelly.playback(item.Id,{audioIndex:2,burnSubtitleIndex:4}),e=>e.status===422);
   assert.equal((await jelly.playback(item.Id)).searchParams.get('AudioStreamIndex'),'1');await assert.rejects(jelly.playback(item.Id,{audioIndex:0}),/Piste audio/);await assert.rejects(jelly.playback(item.Id,{burnSubtitleIndex:3}),/Sous-titre/);
 });
 test('choix locaux par spectateur, VTT privé par ticket, vidéo inchangée pour le reste du salon',async t=>{
@@ -40,8 +40,9 @@ test('choix locaux par spectateur, VTT privé par ticket, vidéo inchangée pour
   const tracks=await (await call('/api/room/tracks?mediaVersion='+mediaVersion,undefined,guest)).json();assert.equal(tracks.subtitles.length,2);
   assert.equal((await call('/api/room/stream',{mediaVersion,audioIndex:'2'},guest)).status,400);
   const original=await (await call('/api/room/stream',{mediaVersion},host)).json();
-  const personalized=await (await call('/api/room/stream',{mediaVersion,audioIndex:2,burnSubtitleIndex:4},guest)).json();assert.notEqual(personalized.url,original.url);
-  assert.equal((await call('/api/'+personalized.url.slice(2))).status,200);assert.equal(requests.at(-1).url.searchParams.get('AudioStreamIndex'),'2');assert.equal(requests.at(-1).url.searchParams.get('SubtitleStreamIndex'),'4');
+  assert.equal((await call('/api/room/stream',{mediaVersion,audioIndex:2,burnSubtitleIndex:4},guest)).status,422);
+  const personalized=await (await call('/api/room/stream',{mediaVersion,audioIndex:2},guest)).json();assert.notEqual(personalized.url,original.url);
+  assert.equal((await call('/api/'+personalized.url.slice(2))).status,200);assert.equal(requests.at(-1).url.searchParams.get('AudioStreamIndex'),'2');assert.equal(requests.at(-1).url.searchParams.get('SubtitleStreamIndex'),'-1');
   assert.equal((await call('/api/'+original.url.slice(2))).status,200);assert.equal(requests.at(-1).url.searchParams.get('AudioStreamIndex'),'1');
   assert.equal((await call('/api/room/subtitle',{mediaVersion,index:4},guest)).status,400);
   const sub=await (await call('/api/room/subtitle',{mediaVersion,index:3},guest)).json();assert.match(sub.url,/^\.\/media\/[A-Za-z0-9_-]{32}\.vtt$/);

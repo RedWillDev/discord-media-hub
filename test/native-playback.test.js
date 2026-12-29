@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {playbackPlan,normalizeCapabilities} from '../src/native-playback.js';
+import {playbackPlan,normalizeCapabilities,filterNativeManifest,pinNativeCopyUrl,copyOptions,probeNativePlayback} from '../src/native-playback.js';
 import {detectCapabilities} from '../web/client-capabilities.js';
 import {Jellyfin} from '../src/media.js';
 import {createApp} from '../src/server.js';
@@ -11,14 +11,14 @@ function plan(extra={}){return playbackPlan({source,streams,audioIndex:1,burnSub
 test('fichier 4K compatible : Direct Play au débit original, sans conversion',()=>{
   const direct=plan();assert.equal(direct.transport,'direct');assert.equal(direct.extension,'mp4');assert.equal(direct.maxBitrate,null);
   assert.equal(plan({source:{...source,IsRemote:true}}).transport,'hls');
-  assert.equal(plan({streams:[...streams,{Index:2,Type:'Audio',Codec:'aac'}]}).transport,'hls');
-  assert.equal(plan({burnSubtitles:true}).copyVideo,false);
+  assert.equal(plan({streams:[...streams,{Index:2,Type:'Audio',Codec:'aac'}],audioIndex:2,explicitAudio:true}).transport,'hls');
+  assert.throws(()=>plan({burnSubtitles:true}),e=>e.status===422);
 });
-test('MKV HEVC : remux compatible, conversion audio seulement si nécessaire ; fallback sans plafond de dimensions',()=>{
+test('MKV HEVC : remux strict, refus des codecs incompatibles et aucune conversion',()=>{
   let result=plan({source:{...source,Container:'mkv'}});assert.equal(result.transport,'hls');assert.equal(result.videoCodec,'hevc');assert.equal(result.copyVideo,true);assert.equal(result.maxBitrate,null);assert.equal(result.segmentContainer,'mp4');
-  result=plan({source:{...source,Container:'mkv'},streams:[streams[0],{...streams[1],Codec:'dts'}]});assert.equal(result.copyVideo,true);assert.equal(result.copyAudio,false);assert.equal(result.audioCodec,'aac');
-  result=plan({capabilities:{hlsVideo:['h264'],hlsAudio:['aac']}});assert.equal(result.videoCodec,'h264');assert.equal(result.copyVideo,false);assert.equal(result.maxBitrate,4000000);
-  assert.equal(plan({strategy:'compatible'}).copyVideo,false);
+  assert.throws(()=>plan({source:{...source,Container:'mkv'},streams:[streams[0],{...streams[1],Codec:'dts'}]}),e=>e.status===422);
+  assert.throws(()=>plan({capabilities:{hlsVideo:['h264'],hlsAudio:['aac']}}),e=>e.status===422);
+  assert.equal(plan({strategy:'compatible'}).copyVideo,true);assert.equal(plan({strategy:'compatible'}).copyAudio,true);
   assert.deepEqual(normalizeCapabilities({direct:['http://private','mp4:h264:aac','mp4:h264:aac'],hlsVideo:['h264','anything'],hlsAudio:['aac']}).direct,['mp4:h264:aac']);
 });
 test('les capacités sont testées localement, pas supposées',()=>{
@@ -42,15 +42,15 @@ function fixture(){
   });
   return {jelly,requests};
 }
-test('URLs Jellyfin : aucune limite de résolution ; dimensions originales lors du nécessaire transcodage',async()=>{
+test('URLs Jellyfin : fichier statique ou uniquement copy/copy, jamais de paramètres de conversion',async()=>{
   const {jelly}=fixture();const original=await jelly.preparePlayback('movie',{capabilities:caps});
   assert.equal(original.url.pathname,'/Videos/movie/stream');assert.equal(original.url.searchParams.get('Static'),'true');
   assert.equal(original.url.searchParams.has('VideoBitrate'),false);assert.equal(original.url.searchParams.has('Width'),false);
   const hls=await jelly.preparePlayback('movie',{capabilities:caps,strategy:'hls'});
-  assert.equal(hls.url.searchParams.get('VideoCodec'),'hevc');assert.equal(hls.url.searchParams.get('AllowVideoStreamCopy'),'true');
+  assert.equal(hls.url.searchParams.get('VideoCodec'),'copy');assert.equal(hls.url.searchParams.get('AllowVideoStreamCopy'),'true');
   assert.equal(hls.url.searchParams.has('VideoBitrate'),false);assert.equal(hls.url.searchParams.has('MaxHeight'),false);
   const compatible=await jelly.preparePlayback('movie',{capabilities:caps,strategy:'compatible'});
-  assert.equal(compatible.url.searchParams.get('Width'),'3840');assert.equal(compatible.url.searchParams.get('Height'),'2160');
+  assert.equal(compatible.url.searchParams.get('VideoCodec'),'copy');assert.equal(compatible.url.searchParams.get('AudioCodec'),'copy');assert.equal(compatible.url.searchParams.has('Width'),false);assert.equal(compatible.url.searchParams.has('Height'),false);assert.equal(compatible.url.searchParams.has('VideoBitrate'),false);
   assert.equal(compatible.url.searchParams.has('MaxWidth'),false);assert.equal(compatible.url.searchParams.has('MaxHeight'),false);
 });
 test('proxy direct natif : Range 206, HEAD, confidentialité, changement et contrôle d’accès',async t=>{
@@ -70,4 +70,21 @@ test('proxy direct natif : Range 206, HEAD, confidentialité, changement et cont
   const debug=await (await call('/api/room/diagnostics?mediaVersion='+mediaVersion,undefined,session)).json();assert.equal(debug.actual.mode,'direct-play');assert.equal(debug.source.height,2160);
   const fallback=await (await call('/api/room/stream',{mediaVersion,capabilities:caps,strategy:'hls'},session)).json();assert.equal(fallback.transport,'hls');assert.equal((await call(path)).status,404);
   inVoice=false;assert.equal((await call('/api/'+fallback.url.slice(2))).status,403);
+});
+test('les variantes HLS de conversion sont retirées et les segments restent épinglés en copie',()=>{
+  const base=new URL('http://jellyfin.private/Videos/movie/master.m3u8?DeviceId=device&MediaSourceId=source&AudioStreamIndex=3&SegmentContainer=mp4&VideoCodec=copy&AudioCodec=copy');
+  const manifest='#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=20000000\nmain.m3u8?VideoCodec=copy&AudioCodec=copy\n#EXT-X-STREAM-INF:BANDWIDTH=4000000\nmain.m3u8?VideoCodec=h264&AllowVideoStreamCopy=false\n';
+  const filtered=filterNativeManifest(manifest,base);assert.match(filtered,/20000000/);assert.ok(!filtered.includes('4000000'));assert.ok(!filtered.includes('h264'));
+  assert.throws(()=>filterNativeManifest('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8?AudioCodec=aac',base),e=>e.status===422);
+  const target=pinNativeCopyUrl(new URL('hls1/main/0.mp4?runtimeTicks=123&actualSegmentLengthTicks=456&DeviceId=other&api_key=SECRET',base),base);
+  for(const [key,value] of Object.entries(copyOptions))assert.equal(target.searchParams.get(key),value);
+  assert.equal(target.searchParams.get('DeviceId'),'device');assert.equal(target.searchParams.get('AudioStreamIndex'),'3');assert.equal(target.searchParams.get('runtimeTicks'),'123');assert.ok(!target.href.includes('SECRET'));
+  assert.throws(()=>pinNativeCopyUrl(new URL('main.m3u8?MaxHeight=720',base),base),e=>e.status===422);
+  assert.throws(()=>pinNativeCopyUrl(new URL('main.m3u8?SubtitleMethod=Encode',base),base),e=>e.status===422);
+});
+test('un rapport Jellyfin indiquant un encodage bloque le flux même sans panneau Debug',async()=>{
+  let calls=0;const playback={nativeCopy:true,deviceId:'device'};
+  const jellyfin={transcodingInfo:async()=>{calls++;return {mode:'audio-transcode'};}};
+  await probeNativePlayback(jellyfin,playback);assert.equal(playback.nativeBlocked,true);
+  await probeNativePlayback(jellyfin,playback);assert.equal(calls,1);
 });

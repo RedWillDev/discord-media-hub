@@ -5,7 +5,7 @@ const containers={mp4:'video/mp4',webm:'video/webm',mkv:'video/x-matroska'};
 function mime(type,v,a){const codecs=[v,a].filter(Boolean).join(', ');return type+(codecs?'; codecs="'+codecs+'"':'');}
 export function detectCapabilities(video,{mse=globalThis.MediaSource,nativeHls=Boolean(video.canPlayType('application/vnd.apple.mpegurl'))}={}){
   const direct=[],hlsVideo=[],hlsAudio=[];
-  const native=type=>{try{return video.canPlayType(type)==='probably';}catch{return false;}};
+  const native=type=>{try{return Boolean(video.canPlayType(type));}catch{return false;}};
   const source=type=>{try{return Boolean(mse?.isTypeSupported(type))||(nativeHls&&native(type));}catch{return false;}};
   for(const [container,type] of Object.entries(containers)){
     for(const [v,vc] of Object.entries(videoCodecs))for(const [a,ac] of Object.entries(audioCodecs)){

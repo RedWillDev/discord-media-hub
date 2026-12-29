@@ -5,7 +5,7 @@ import {Rooms} from './rooms.js';
 import {Tickets,serveHls} from './hls.js';
 import {validateId,MediaError} from './media.js';
 import {expectedReasons} from './playback-diagnostics.js';
-import {normalizeCapabilities,normalizeStrategy} from './native-playback.js';
+import {normalizeCapabilities,normalizeStrategy,probeNativePlayback} from './native-playback.js';
 import {Library,libraryOffset} from './library.js';
 
 const SESSION_TTL=8*3600e3;
@@ -109,6 +109,7 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
     const s=req.session,r=rooms.get(s.channel),version=r.mediaVersion;
     if(!r.item||version!==req.body?.mediaVersion)throw error('Vidéo modifiée.',409);
     const audioIndex=optionalTrack(req.body?.audioIndex),burnSubtitleIndex=optionalTrack(req.body?.burnSubtitleIndex);
+    if(burnSubtitleIndex!==null)throw error('Sous-titres graphiques indisponibles : le mode natif interdit toute incrustation.',422);
     const capabilities=normalizeCapabilities(req.body?.capabilities),strategy=normalizeStrategy(req.body?.strategy);
     const key=JSON.stringify([audioIndex,burnSubtitleIndex,capabilities,strategy]);
     const sequence=s.streamSequence=(s.streamSequence||0)+1;
@@ -120,23 +121,18 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
       if(rooms.get(s.channel).mediaVersion!==version||s.streamSequence!==sequence)throw error('Vidéo modifiée.',409);
       tickets.revokeSession(req.sessionId);
       const mediaToken=tickets.issue(req.sessionId,version,url);
-      s.playback={version,key,ticket:mediaToken,transport,extension,directServed:false,deviceId:url.searchParams.get('DeviceId'),source,requested,diagnosticCache:null,diagnosticPending:null};
+      s.playback={version,key,ticket:mediaToken,transport,extension,directServed:false,nativeCopy:transport==='hls'&&requested?.nativeOnly===true,nativeBlocked:false,rootUrl:url,deviceId:url.searchParams.get('DeviceId'),source,requested,diagnosticCache:null,diagnosticPending:null};
     }
+    if(s.playback.nativeBlocked)throw error('Jellyfin a signalé un réencodage : lecture bloquée par le mode natif.',422);
     res.json({url:'./media/'+s.playback.ticket+'.'+s.playback.extension,transport:s.playback.transport});
   });
   app.get('/api/room/diagnostics',auth,async(req,res)=>{
     const s=req.session,r=rooms.get(s.channel),p=s.playback;
     if(!p||r.mediaVersion!==req.query.mediaVersion||p.version!==r.mediaVersion||!tickets.get(p.ticket))throw error('Vidéo modifiée.',409);
     if(p.transport==='direct')return res.json({source:p.source,requested:p.requested,actual:p.directServed&&p.source?{...p.source,mode:'direct-play',fps:null,reasons:[]}:null,expectedReasons:[],transport:'Direct'});
-    if(!p.diagnosticCache||Date.now()-p.diagnosticCache.time>5000){
-      if(!p.diagnosticPending)p.diagnosticPending=(async()=>{
-        const actual=jellyfin.transcodingInfo?await jellyfin.transcodingInfo(p.deviceId):null;
-        p.diagnosticCache={time:Date.now(),actual}; 
-      })().finally(()=>{p.diagnosticPending=null;});
-      await p.diagnosticPending;
-    }
+    await probeNativePlayback(jellyfin,p,{maxAge:5000});
     if(s.playback!==p||rooms.get(s.channel).mediaVersion!==p.version)throw error('Vidéo modifiée.',409);
-    res.json({source:p.source,requested:p.requested,actual:p.diagnosticCache.actual,expectedReasons:expectedReasons(p.source,p.requested),transport:'HLS'});
+    res.json({source:p.source,requested:p.requested,actual:p.diagnosticCache?.actual??null,expectedReasons:expectedReasons(p.source,p.requested),transport:'HLS',nativeBlocked:p.nativeBlocked});
   });
   app.post('/api/room/subtitle',auth,async(req,res)=>{
     const s=req.session,r=rooms.get(s.channel),version=r.mediaVersion;

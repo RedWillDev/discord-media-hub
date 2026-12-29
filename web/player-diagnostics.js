@@ -45,7 +45,8 @@ export function diagnosticRows({video,local,remote,hls,transport,sync,room}){
   const mode=actual?labels[actual.mode]:transport==='direct'?'Lecture directe demandée':'Non confirmé par Jellyfin';
   const notAvailable='—';
   return [
-    ['Traitement Jellyfin',mode||notAvailable],
+    ['Traitement Jellyfin',remote?.nativeBlocked?'Réencodage détecté — flux bloqué':mode||notAvailable],
+    ['Politique de lecture','Natif strict · aucune conversion audio/vidéo autorisée'],
     ...(!actual?[['Observation du flux',observed]]:[]),
     ['Source',src?[codec(src.videoCodec),codec(src.audioCodec),size(src.width,src.height),number(src.fps,2)+' i/s',mbps(src.bitrate)].join(' · '):notAvailable],
     ['Flux reçu', [size(video.videoWidth,video.videoHeight),codec(actual?.videoCodec||level?.videoCodec),codec(actual?.audioCodec||level?.audioCodec),mbps(actual?.bitrate||level?.bitrate)].join(' · ')],

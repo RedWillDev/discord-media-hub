@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import {playbackPlan} from './native-playback.js';
+import {playbackPlan,copyOptions} from './native-playback.js';
 import {describeSource,sanitizeTranscoding} from './playback-diagnostics.js';
 
 export class MediaError extends Error {
@@ -198,23 +198,17 @@ export class Jellyfin {
     if(audioIndex!==null&&(!trackIndex(audioIndex)||!streams.some(s=>s.Index===audioIndex&&s.Type==='Audio')))throw new MediaError('Piste audio indisponible',400);
     if(burnSubtitleIndex!==null&&(!trackIndex(burnSubtitleIndex)||!streams.some(s=>s.Index===burnSubtitleIndex&&s.Type==='Subtitle'&&!textSubtitle(s))))throw new MediaError('Sous-titre à incruster indisponible',400);
     const audio=audioIndex??source.DefaultAudioStreamIndex??streams.find(s=>s.Type==='Audio')?.Index;
-    const plan=playbackPlan({source,streams,audioIndex:audio,burnSubtitles:burnSubtitleIndex!==null,capabilities,strategy,maxBitrate:this.config.maxBitrate});
+    const plan=playbackPlan({source,streams,audioIndex:audio,explicitAudio:audioIndex!==null,burnSubtitles:burnSubtitleIndex!==null,capabilities,strategy});
     const url=this.base('Videos/'+id+(plan.transport==='direct'?'/stream':'/master.m3u8'));
     url.search=new URLSearchParams({UserId:this.uid,DeviceId:'discord-media-hub-'+randomBytes(12).toString('hex'),MediaSourceId:validateId(source.Id),PlaySessionId:randomBytes(16).toString('hex')});
     if(plan.transport==='direct'){
       url.searchParams.set('Static','true');url.searchParams.set('Container',plan.extension);
     }else{
-      const options={VideoCodec:plan.videoCodec,AudioCodec:plan.audioCodec,SegmentContainer:plan.segmentContainer,MinSegments:'1',BreakOnNonKeyFrames:'false',RequireAvc:'false',EnableAutoStreamCopy:'true',AllowVideoStreamCopy:String(plan.copyVideo),AllowAudioStreamCopy:String(plan.copyAudio),EnableAdaptiveBitrateStreaming:'false'};
-      if(plan.maxBitrate!==null)options.VideoBitrate=String(plan.maxBitrate);
-      // Request the source dimensions when conversion is actually required. Never downscale to 720p.
-      const original=describeSource(source,streams,audio);
-      if(!plan.copyVideo&&original.width>0&&original.height>0){options.Width=String(original.width);options.Height=String(original.height);}
-      if(!plan.copyAudio){options.AudioBitrate='192000';options.TranscodingMaxAudioChannels='2';}
+      const options={...copyOptions,SegmentContainer:plan.segmentContainer,MinSegments:'1'};
       if(trackIndex(audio))options.AudioStreamIndex=String(audio);
-      if(burnSubtitleIndex!==null){options.SubtitleStreamIndex=String(burnSubtitleIndex);options.SubtitleMethod='Encode';options.AllowVideoStreamCopy='false';}
       for(const [key,value] of Object.entries(options))url.searchParams.set(key,value);
     }
-    return {url,transport:plan.transport,extension:plan.extension,source:describeSource(source,streams,audio),requested:{maxBitrate:plan.maxBitrate,maxWidth:null,maxHeight:null,videoCodec:plan.videoCodec,audioCodec:plan.audioCodec,copyVideo:plan.copyVideo,copyAudio:plan.copyAudio,burnSubtitles:burnSubtitleIndex!==null}};
+    return {url,transport:plan.transport,extension:plan.extension,source:describeSource(source,streams,audio),requested:{nativeOnly:true,maxBitrate:plan.maxBitrate,maxWidth:null,maxHeight:null,videoCodec:plan.videoCodec,audioCodec:plan.audioCodec,copyVideo:plan.copyVideo,copyAudio:plan.copyAudio,burnSubtitles:burnSubtitleIndex!==null}};
   }
   async transcodingInfo(deviceId){
     if(typeof deviceId!=='string'||!/^discord-media-hub-[a-f0-9]{24}$/.test(deviceId))return null;

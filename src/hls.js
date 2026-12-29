@@ -2,6 +2,7 @@ import {randomBytes} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {MediaError} from './media.js';
+import {filterNativeManifest,pinNativeCopyUrl,probeNativePlayback} from './native-playback.js';
 
 export function rewriteManifest(text, base, issue) {
   const origin=base.origin;
@@ -62,6 +63,9 @@ export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
   if(rooms.get(session.channel).mediaVersion!==entry.version) throw new MediaError('Flux remplacé',410);
   const direct=session.playback?.ticket===req.params.ticket&&session.playback.transport==='direct';
   const playback=direct?session.playback:null;
+  const subtitles=/\/Subtitles\/\d+\/0\/Stream\.vtt$/i.test(entry.url.pathname);
+  const native=session.playback?.version===entry.version&&session.playback.nativeCopy&&!subtitles?session.playback:null;
+  if(native?.nativeBlocked)throw new MediaError('Réencodage détecté : lecture native bloquée',422);
   const range=req.headers.range;
   if(range&&(typeof range!=='string'||!/^bytes=(?:\d+-\d*|-\d+)$/.test(range)||range.length>80))throw new MediaError('Plage invalide',416);
   const abort=new AbortController();
@@ -98,13 +102,16 @@ export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
     }
     if(entry.url.pathname.endsWith('.m3u8') || /mpegurl/i.test(type)) {
       const manifest=await r.text();
-      const rewritten=rewriteManifest(manifest,entry.url,url=>{
+      const filtered=native?filterNativeManifest(manifest,entry.url):manifest;
+      const rewritten=rewriteManifest(filtered,entry.url,url=>{
+        if(native)url=pinNativeCopyUrl(url,native.rootUrl);
         const ticket=tickets.issue(entry.session,entry.version,url);
         return './'+ticket+(url.pathname.endsWith('.m3u8')?'.m3u8':'');
       });
       return res.type('application/vnd.apple.mpegurl').send(rewritten);
     }
     if(!/^(?:video\/|audio\/|application\/(?:octet-stream|mp4)(?:;|$)|text\/vtt(?:;|$))/i.test(type)){await r.body?.cancel();throw new MediaError('Type de flux inattendu');}
+    if(native)void probeNativePlayback(jellyfin,native);
     res.status(r.status).set('Content-Type',type);
     for(const name of ['content-length','content-range','accept-ranges']) {
       if(name==='content-length' && r.headers.has('content-encoding'))continue;

@@ -67,7 +67,7 @@ test('API diagnostic : seulement le flux authentifié, DeviceId propre et donné
   const path='/api/room/diagnostics?mediaVersion='+mediaVersion;
   assert.equal((await call(path)).status,401);assert.equal((await call(path,undefined,guest)).status,409);
   const {url}=await (await call('/api/room/stream',{mediaVersion},host)).json();await call('/api/'+url.slice(2));
-  const result=await (await call(path,undefined,host)).json();assert.equal(result.actual.mode,'video-transcode');assert.equal(result.actual.fps,42);assert.equal(result.source.videoCodec,'hevc');
+  const result=await (await call(path,undefined,host)).json();assert.equal(result.actual.mode,'video-transcode');assert.equal(result.actual.fps,42);assert.equal(result.nativeBlocked,true);assert.equal((await call('/api/room/stream',{mediaVersion},host)).status,422);assert.equal(result.source.videoCodec,'hevc');
   const serialized=JSON.stringify(result);for(const privateValue of [device,'jellyfin.private','SECRET','secret'])assert.ok(!serialized.includes(privateValue));
   await call(path,undefined,host);assert.equal(probes,1);
   assert.equal((await call(path.replace(mediaVersion,'old'),undefined,host)).status,409);

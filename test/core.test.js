@@ -62,7 +62,7 @@ test('Jellyfin s’authentifie en privé et construit un flux HLS',async()=>{
   const result=await jelly.playback('abc');
   assert.equal(result.pathname,'/Videos/abc/master.m3u8');
   assert.ok(!String(result).includes('TOKEN'));
-  assert.equal(result.searchParams.get('VideoCodec'),'h264');
+  assert.equal(result.searchParams.get('VideoCodec'),'copy');
   assert.equal(calls[1][1].headers['X-Emby-Token'],'TOKEN');
 });
 test('HTTP intégration : accès non authentifié interdit, OAuth vérifié, HLS privé',async t=>{

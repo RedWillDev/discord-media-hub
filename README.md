@@ -1,0 +1,110 @@
+# Discord Media Hub
+
+Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
+
+**Version 0.1.0 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+
+## 1. Créer l'application Discord
+
+1. Ouvre <https://discord.com/developers/applications>, puis **New Application**. Nom : Media Hub.
+2. Onglet **Bot** : crée/récupère le token et garde-le uniquement sur ton serveur. Aucun intent privilégié nécessaire.
+3. **General Information** : copie l'Application ID.
+4. **OAuth2** : récupère le Client Secret. Il est nécessaire pour le cinéma, pas pour un bot musique seul.
+5. **Installation** : autorise Guild Install, avec les scopes `bot` et `applications.commands`. Permissions : View Channels, Connect, Speak, Send Messages. Ne donne pas Administrator. Utilise le lien d'installation pour ajouter le bot au serveur de ton choix.
+6. Active le mode développeur de Discord (Paramètres utilisateur → Avancé), puis copie l'identifiant de ton serveur. Recommandé : crée un rôle « Media Hub », attribue-le aux utilisateurs autorisés, puis copie l'identifiant du rôle.
+7. Si tu veux le cinéma, active les **Activities** dans les paramètres de l'application (Enable Activities). Dans **URL Mappings**, associe le préfixe `/` à `discord-media-hub.ton-domaine.fr` (sans `https://`). Pour les premiers tests, utilise les paramètres de développement/test de l'Activity et invite tes testeurs selon les restrictions du portail.
+
+## 2. Préparer tes serveurs média
+
+- Jellyfin : crée un utilisateur non administrateur `discord`, avec accès uniquement aux bibliothèques prévues et permission de lire/transcoder. Le mot de passe reste dans `.env`.
+- Navidrome : crée un compte non administrateur à accès limité, puis utilise sa clé API si ton serveur la propose, sinon son identifiant et son mot de passe. Ne réutilise pas ton compte administrateur.
+- Utilise uniquement des contenus dont tu as l'autorisation de diffusion.
+
+## 3. Installer le conteneur Docker
+
+Depuis le serveur maison (Docker et Docker Compose installés) :
+
+```bash
+git clone https://github.com/RedWillDev/discord-media-hub.git
+cd discord-media-hub
+cp .env.example .env
+chmod 600 .env
+nano .env
+```
+
+Si le dépôt est privé, utilise ta méthode GitHub habituelle (SSH ou authentification HTTPS). Ne mets jamais le token du bot dans le dépôt.
+
+Vérifie le réseau de SWAG et des serveurs média :
+
+```bash
+docker network ls
+docker inspect swag --format '{{json .NetworkSettings.Networks}}'
+docker inspect jellyfin --format '{{json .NetworkSettings.Networks}}'
+docker inspect navidrome --format '{{json .NetworkSettings.Networks}}'
+```
+
+Renseigne le nom de réseau partagé dans `MEDIA_NETWORK`, ainsi que les variables Discord et les identifiants des services dans `.env`. Les URLs internes proposées sont des exemples : adapte les noms des conteneurs. Si les services n'ont pas de réseau commun, ajoute le nouveau conteneur à leurs réseaux Docker dans Compose, ou utilise leurs URLs HTTPS existantes. Ne publie pas de nouveaux ports directement.
+
+```bash
+docker compose up -d --build
+docker compose logs -f discord-media-hub
+```
+
+Attends « Bot connecté ; commandes enregistrées » et « Media Hub prêt sur le port 3000 ».
+
+## 4. Tester Navidrome (sans SWAG)
+
+Rejoins un salon vocal du serveur configuré. Teste :
+
+- `/play recherche:nom du morceau`
+- `/album recherche:nom de l'album`
+- `/playlist recherche:nom de la playlist`
+- `/radio`, `/queue`, `/pause`, `/resume`, `/skip`, `/stop`
+
+Le son est transmis en Opus via le bot officiel. Le bot n'utilise aucun domaine public pour Navidrome. Le bot fonctionne dans un seul vocal à la fois sur le serveur autorisé. Les commandes de contrôle sont accessibles uniquement aux membres autorisés du même vocal.
+
+Mode musique uniquement : dans `.env`, mets `ENABLE_CINEMA=false`. Tu peux laisser vides le Client Secret, les identifiants Jellyfin et ignorer la section suivante.
+
+## 5. Activer le cinéma via SWAG
+
+1. Ajoute le sous-domaine DNS `discord-media-hub.ton-domaine.fr` pointant sur l'adresse publique où SWAG est accessible. Vérifie que le certificat de SWAG couvre le sous-domaine.
+2. Copie `swag/discord-media-hub.subdomain.conf` dans le dossier hôte correspondant à `/config/nginx/proxy-confs/` de SWAG. Si tu as utilisé un autre sous-domaine, modifie `server_name` et le mapping Discord. Ne modifie pas les autres virtual hosts.
+3. Vérifie puis recharge SWAG :
+
+```bash
+docker exec swag nginx -t
+docker exec swag nginx -s reload
+```
+
+4. Vérifie `https://discord-media-hub.ton-domaine.fr/healthz` : la réponse doit ressembler à `{"ok":true,"discord":true}`. L'adresse racine hors Discord explique comment ouvrir l'Activity. Elle ne donne accès à aucun média sans session Discord.
+5. Rejoins un vocal, ouvre le chat associé et lance `/cinema`. Sinon, sélectionne l'Activity Media Hub dans le lanceur d'Activités. Les autres personnes autorisées rejoignent l'Activity.
+6. Choisis une vidéo, puis « Activer le lecteur ». Chaque spectateur doit activer son lecteur une fois pour lever les restrictions de lecture automatique. Le premier participant est l'organisateur et contrôle la sélection, la lecture et le déplacement. Si l'organisateur quitte le vocal, un autre participant peut prendre la main.
+
+Le backend sert les manifests et segments HLS via des références temporaires ; aucune clé d'accès Jellyfin n'est exposée à l'interface. Le contrôle vérifie que l'utilisateur reste dans le vocal autorisé. Limite de 200 sessions actives ; les sessions, files d'attente et séances sont en mémoire et réinitialisées lors du redémarrage du conteneur.
+
+## Débit et limites
+
+- Jellyfin sert un flux par spectateur. Avec 4 Mbit/s maximum vidéo par spectateur, 5 spectateurs peuvent représenter environ 21 Mbit/s de débit montant, hors overhead.
+- Le serveur Jellyfin doit disposer d'assez de capacité de transcodage. Le lecteur demande H.264/AAC et 720p au maximum.
+- L'Activity utilise HLS (HTTP) et une synchronisation par interrogation toutes les deux secondes, pas du WebRTC.
+- Les langues/sous-titres ne sont pas encore configurables dans l'interface (piste audio par défaut). Pas de SyncPlay natif, de favoris, de persistance inter-redémarrage ni de capture d'écran Discord.
+- Vérifie les conditions Discord et les droits des médias avant d'ouvrir l'accès à d'autres personnes.
+- Si le client Discord ne charge pas la vidéo ou bloque le flux, vérifie les URL mappings, les règles SWAG et les capacités du client. Ne désactive pas la sécurité du navigateur. Les politiques du proxy Discord peuvent évoluer.
+
+## Mise à jour
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+## Développement
+
+Node.js 24.17+ et FFmpeg (avec libopus). Le Dockerfile les installe.
+
+```bash
+npm ci
+npm run check
+```
+
+Documentation : [Discord Activities](https://docs.discord.com/developers/activities/overview), [Discord Voice](https://docs.discord.com/developers/topics/voice-connections), [Navidrome API](https://www.navidrome.org/docs/developers/subsonic-api/), [Jellyfin](https://jellyfin.org/docs/), [SWAG](https://docs.linuxserver.io/general/swag/).

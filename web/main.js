@@ -111,6 +111,10 @@ video.addEventListener('ended',()=>{if(room?.canControl&&room.playing)void api('
 for(const button of document.querySelectorAll('[data-music]'))button.addEventListener('click',()=>act(async()=>{await api('/music/control',{action:button.dataset.music});await refreshMusic();}));
 async function init(){
   const config=await api('/config');
+  $('cinemaServiceName').textContent=config.names?.cinema||'Jellyfin';
+  $('musicServiceName').textContent=config.names?.music||'Navidrome';
+  $('tabCinema').textContent=config.names?.cinema||'Cinéma';
+  $('tabMusic').textContent=config.names?.music||'Musique';
   if(!config.cinema)throw new Error('Activity désactivée. Le bot musical reste disponible via /play.');
   if(!new URLSearchParams(location.search).has('frame_id'))throw new Error('Ouvre Media Hub via /cinema dans le chat de ton salon vocal Discord.');
   sdk=new DiscordSDK(config.clientId);await sdk.ready();

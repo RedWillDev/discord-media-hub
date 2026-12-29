@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.1.2 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.1.3 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.2` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.3` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -73,6 +73,18 @@ docker compose logs -f discord-media-hub
 ```
 
 Attends « Bot connecté ; commandes enregistrées » et « Media Hub prêt sur le port 3000 ».
+
+## Personnaliser les noms
+
+Les variables suivantes sont optionnelles et modifient uniquement le nom affiché dans le menu Discord, le lecteur Activity et les descriptions de commandes :
+
+```yaml
+environment:
+  JELLYFIN_NAME: "RedFlix"
+  NAVIDROME_NAME: "Redify"
+```
+
+Sans ces variables, les noms d'origine Jellyfin et Navidrome s'affichent. Relance le conteneur après modification et exécute à nouveau `/dashboard` pour poster le panneau avec les nouveaux noms. Tu peux supprimer l'ancien panneau depuis Discord.
 
 ## Installer le menu dans Discord
 

@@ -1,4 +1,4 @@
-import {ActionRowBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,StringSelectMenuBuilder,SlashCommandBuilder,PermissionsBitField} from 'discord.js';
+import {ActionRowBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,StringSelectMenuBuilder,SlashCommandBuilder,PermissionsBitField,escapeMarkdown} from 'discord.js';
 
 export const menuPrefix='mediahub:v1:';
 export const menuActions=new Set(['search','album','playlist','radio','queue','pause','resume','skip','stop','cinema']);
@@ -10,10 +10,11 @@ export function dashboardCommand() {
   return new SlashCommandBuilder().setName('dashboard').setDescription('Installer le menu Media Hub dans ce salon').setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild).toJSON();
 }
 export function dashboardPayload(config) {
+  const musicName=config.names?.music||'Navidrome',cinemaName=config.names?.cinema||'Jellyfin';
   const sections=['# Media Hub','Rejoins un salon vocal, puis utilise les boutons ci-dessous.'];
   const components=[];
   if(config.music) {
-    sections.push('**🎵 Musique · Navidrome** — recherche, albums, playlists et contrôles.');
+    sections.push('**🎵 Musique · '+escapeMarkdown(musicName)+'** — recherche, albums, playlists et contrôles.');
     components.push(new ActionRowBuilder().addComponents(
       button('search','Rechercher','🔎',ButtonStyle.Primary),button('album','Album','💿'),button('playlist','Playlist','📋'),button('radio','Aléatoire','🔀')
     ),new ActionRowBuilder().addComponents(
@@ -21,8 +22,8 @@ export function dashboardPayload(config) {
     ));
   }
   if(config.cinema) {
-    sections.push('**🎬 Cinéma · Jellyfin** — ouvre la séance depuis le chat du vocal.');
-    components.push(new ActionRowBuilder().addComponents(button('cinema','Ouvrir le cinéma','🎬',ButtonStyle.Primary)));
+    sections.push('**🎬 Cinéma · '+escapeMarkdown(cinemaName)+'** — ouvre la séance depuis le chat du vocal.');
+    components.push(new ActionRowBuilder().addComponents(button('cinema','Ouvrir '+cinemaName,'🎬',ButtonStyle.Primary)));
   }
   sections.push('Les résultats de recherche et les informations de file sont visibles uniquement par toi.');
   return {content:sections.join('\n\n'),components,allowedMentions:{parse:[]}};
@@ -34,7 +35,7 @@ export function searchModal(action) {
   const input=new TextInputBuilder().setCustomId('query').setLabel(label).setStyle(TextInputStyle.Short).setRequired(true).setMinLength(1).setMaxLength(120);
   return modal.addComponents(new ActionRowBuilder().addComponents(input));
 }
-export function searchResultPayload(tracks) {
+export function searchResultPayload(tracks,serviceName='Navidrome') {
   const unique=[...new Map(tracks.map(track=>[track.id,track])).values()].filter(track=>typeof track.id==='string'&&track.id.length>0&&track.id.length<=100).slice(0,20);
   if(!unique.length)return {content:'Aucun morceau trouvé.',components:[],allowedMentions:{parse:[]}};
   const options=unique.map(track=>{
@@ -42,7 +43,7 @@ export function searchResultPayload(tracks) {
     return {label:clean(track.title)||'Sans titre',value:track.id,...(description?{description}:{})};
   });
   const select=new StringSelectMenuBuilder().setCustomId(id('select')).setPlaceholder('Sélectionne les morceaux à ajouter').setMinValues(1).setMaxValues(Math.min(5,options.length)).addOptions(options);
-  return {content:'**Résultats Navidrome**\nChoisis jusqu’à cinq titres pour les ajouter au vocal.',components:[new ActionRowBuilder().addComponents(select)],allowedMentions:{parse:[]}};
+  return {content:'**Résultats '+escapeMarkdown(serviceName)+'**\nChoisis jusqu’à cinq titres pour les ajouter au vocal.',components:[new ActionRowBuilder().addComponents(select)],allowedMentions:{parse:[]}};
 }
 export function queueText(state) {
   const status={playing:'Lecture',paused:'Pause',autopaused:'Pause',buffering:'Chargement',idle:'En attente'}[state.status]||'En attente';

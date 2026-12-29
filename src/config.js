@@ -25,6 +25,12 @@ export function readConfig(env = process.env) {
   if(!Number.isInteger(port)||port<1||port>65535)fail('PORT invalide.');
   if(!Number.isFinite(bitrate)||bitrate<500000||bitrate>20000000)fail('JELLYFIN_MAX_BITRATE doit être compris entre 500000 et 20000000.');
   if(!cinema&&!music)fail('Active au moins un module.');
+  function displayName(key,fallback) {
+    const value=(env[key]||'').trim().replace(/\s+/g,' ');
+    let result='';for(const character of value||fallback){if(result.length+character.length>40)break;result+=character;}
+    return result||fallback;
+  }
+  const names={cinema:displayName('JELLYFIN_NAME','Jellyfin'),music:displayName('NAVIDROME_NAME','Navidrome')};
   const token=required('DISCORD_TOKEN');
   const clientId=snowflake('DISCORD_CLIENT_ID');
   const guildId=snowflake('DISCORD_GUILD_ID');
@@ -33,5 +39,5 @@ export function readConfig(env = process.env) {
   const jellyfin=cinema?{url:url('JELLYFIN_URL'),username:required('JELLYFIN_USER'),password:required('JELLYFIN_PASSWORD'),maxBitrate:bitrate}:null;
   const navidrome=music?{url:url('NAVIDROME_URL'),apiKey:env.NAVIDROME_API_KEY?.trim(),username:env.NAVIDROME_USER?.trim(),password:env.NAVIDROME_PASSWORD}:null;
   if(navidrome&&!navidrome.apiKey&&(!navidrome.username||!navidrome.password))fail('Navidrome : renseigne NAVIDROME_API_KEY ou NAVIDROME_USER et NAVIDROME_PASSWORD.');
-  return {token,clientId,guildId,secret,roleId,port,cinema,music,jellyfin,navidrome};
+  return {token,clientId,guildId,secret,roleId,port,cinema,music,names,jellyfin,navidrome};
 }

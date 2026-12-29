@@ -62,3 +62,9 @@ test('installation réservée aux gestionnaires, cinéma redirige vers le chat v
   const cinema=interaction('button',menuPrefix+'cinema');await b.interaction(cinema);
   assert.match(cinema.messages[0][1].content,/\/cinema/);
 });
+test('noms personnalisés dans le menu et les résultats',()=>{
+  const payload=dashboardPayload({music:true,cinema:true,names:{music:'Redify',cinema:'RedFlix'}});
+  assert.match(payload.content,/Redify/);assert.match(payload.content,/RedFlix/);
+  assert.equal(payload.components[2].toJSON().components[0].label,'Ouvrir RedFlix');
+  assert.match(searchResultPayload([{id:'test1',title:'Title'}],'Redify').content,/Redify/);
+});

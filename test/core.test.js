@@ -101,3 +101,9 @@ test('les erreurs de configuration identifient le paramètre sans exposer de sec
   assert.ok(!startupDiagnostic('connexion Discord',{message:'SECRET',code:'unexpected_secret'}).includes('SECRET'));
   assert.match(startupDiagnostic('serveur Discord',{code:10004}),/DISCORD_GUILD_ID/);
 });
+test('noms personnalisés, valeurs par défaut et limite de longueur',()=>{
+  const base={ENABLE_CINEMA:'false',DISCORD_TOKEN:'fake',DISCORD_CLIENT_ID:'123456789012345678',DISCORD_GUILD_ID:'456789012345678901',NAVIDROME_URL:'http://navidrome:4533',NAVIDROME_USER:'discord',NAVIDROME_PASSWORD:'test'};
+  assert.deepEqual(readConfig(base).names,{music:'Navidrome',cinema:'Jellyfin'});
+  assert.deepEqual(readConfig({...base,NAVIDROME_NAME:' Redify ',JELLYFIN_NAME:'RedFlix'}).names,{music:'Redify',cinema:'RedFlix'});
+  assert.equal(readConfig({...base,NAVIDROME_NAME:'x'.repeat(60)}).names.music.length,40);
+});

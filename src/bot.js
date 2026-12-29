@@ -40,8 +40,8 @@ export class Bot {
     if(!this.client.guilds.cache.has(this.config.guildId))throw new StartupError('serveur Discord','DISCORD_GUILD_ID ne correspond à aucun serveur du bot. Copie l’identifiant du serveur (clic droit → Copier l’identifiant) et vérifie que le bot a été invité.');
     const guild=await this.client.guilds.fetch(this.config.guildId);
     const cmds=[dashboardCommand()];
-    if(this.config.cinema) cmds.push(command('cinema','Ouvrir Media Hub dans ce salon vocal'));
-    if(this.config.music) cmds.push(command('play','Ajouter un morceau Navidrome','Titre ou artiste'),command('album','Ajouter un album','Nom de l’album'),command('playlist','Ajouter une playlist','Nom de la playlist'),command('radio','Ajouter des titres aléatoires'),command('queue','Afficher la file musicale'),command('pause','Mettre en pause'),command('resume','Reprendre'),command('skip','Passer au morceau suivant'),command('stop','Arrêter et quitter le vocal'));
+    if(this.config.cinema) cmds.push(command('cinema','Ouvrir '+(this.config.names?.cinema||'Jellyfin')+' dans le salon vocal'));
+    if(this.config.music) cmds.push(command('play','Ajouter un morceau '+(this.config.names?.music||'Navidrome'),'Titre ou artiste'),command('album','Ajouter un album','Nom de l’album'),command('playlist','Ajouter une playlist','Nom de la playlist'),command('radio','Ajouter des titres aléatoires'),command('queue','Afficher la file musicale'),command('pause','Mettre en pause'),command('resume','Reprendre'),command('skip','Passer au morceau suivant'),command('stop','Arrêter et quitter le vocal'));
     this.startupStage='commandes slash';
     console.log('Serveur trouvé. Enregistrement des commandes…');
     await guild.commands.set(cmds);
@@ -174,7 +174,7 @@ export class Bot {
       await this.authorized(i.user.id,channel);
       const query=i.fields.getTextInputValue('query').trim().slice(0,120);
       if(!query)throw fail('Saisis un titre, un artiste ou un nom.');
-      if(kind==='search')return i.editReply(searchResultPayload(await this.nav.search(query)));
+      if(kind==='search')return i.editReply(searchResultPayload(await this.nav.search(query),this.config.names?.music));
       const tracks=kind==='album'?await this.nav.album(query):await this.nav.playlist(query);
       const n=await this.enqueue(i.user.id,channel,tracks);
       return i.editReply({content:n+' titre(s) ajouté(s).',allowedMentions:{parse:[]}});

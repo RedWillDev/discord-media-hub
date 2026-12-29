@@ -33,7 +33,7 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
     req.session=await check(id);req.sessionId=id;next();
   }
   app.get('/healthz',(_,res)=>res.json({ok:true,discord:bot.client.isReady()}));
-  app.get('/api/config',(_,res)=>res.set('Cache-Control','no-store').json({clientId:config.clientId,cinema:config.cinema,music:config.music}));
+  app.get('/api/config',(_,res)=>res.set('Cache-Control','no-store').json({clientId:config.clientId,cinema:config.cinema,music:config.music,names:config.names||{cinema:'Jellyfin',music:'Navidrome'}}));
   app.post('/api/token',async(req,res)=>{
     if(!config.cinema)throw error('Activity désactivée.',404);
     if(totalAuth>=15||sessions.size>=200)throw error('Trop de connexions.',429);

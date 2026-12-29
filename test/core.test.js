@@ -4,10 +4,11 @@ import {Rooms,positionAt} from '../src/rooms.js';
 import {Tickets,rewriteManifest} from '../src/hls.js';
 import {Navidrome,Jellyfin} from '../src/media.js';
 import {readConfig} from '../src/config.js';
+import {startupDiagnostic} from '../src/startup.js';
 import {createApp} from '../src/server.js';
 
 test('mode musique seul : aucun secret OAuth2 ni serveur Jellyfin',()=>{
-  const cfg=readConfig({ENABLE_CINEMA:'false',DISCORD_TOKEN:'fake',DISCORD_CLIENT_ID:'123',DISCORD_GUILD_ID:'456',NAVIDROME_URL:'http://navidrome:4533',NAVIDROME_USER:'discord',NAVIDROME_PASSWORD:'test'});
+  const cfg=readConfig({ENABLE_CINEMA:'false',DISCORD_TOKEN:'fake',DISCORD_CLIENT_ID:'123456789012345678',DISCORD_GUILD_ID:'456789012345678901',NAVIDROME_URL:'http://navidrome:4533',NAVIDROME_USER:'discord',NAVIDROME_PASSWORD:'test'});
   assert.equal(cfg.cinema,false);assert.equal(cfg.secret,'');assert.equal(cfg.jellyfin,null);
 });
 test('synchronisation, pause et contrôle de l’hôte',()=>{
@@ -89,4 +90,14 @@ test('HTTP intégration : accès non authentifié interdit, OAuth vérifié, HLS
   const segment=manifest.split('\n')[1];assert.match(segment,/^\.\/[A-Za-z0-9_-]+$/);
   assert.equal((await call('/api/media/'+segment.slice(2))).status,200);
   present=false;assert.equal((await call(link)).status,403);
+});
+
+test('les erreurs de configuration identifient le paramètre sans exposer de secret',()=>{
+  const base={ENABLE_CINEMA:'false',DISCORD_TOKEN:'SECRET',DISCORD_CLIENT_ID:'123456789012345678',DISCORD_GUILD_ID:'456789012345678901',NAVIDROME_URL:'http://navidrome:4533',NAVIDROME_USER:'discord',NAVIDROME_PASSWORD:'secret-password'};
+  assert.throws(()=>readConfig({...base,DISCORD_GUILD_ID:'incorrect'}),/DISCORD_GUILD_ID/);
+  assert.throws(()=>readConfig({...base,NAVIDROME_URL:'https://user:secret-password@example.com'}),e=>e.message.includes('NAVIDROME_URL')&&!e.message.includes('secret-password'));
+  assert.throws(()=>readConfig({...base,NAVIDROME_PASSWORD:''}),/NAVIDROME_API_KEY/);
+  assert.match(startupDiagnostic('connexion Discord',{code:'TokenInvalid',message:'SECRET'}),/DISCORD_TOKEN/);
+  assert.ok(!startupDiagnostic('connexion Discord',{message:'SECRET',code:'unexpected_secret'}).includes('SECRET'));
+  assert.match(startupDiagnostic('serveur Discord',{code:10004}),/DISCORD_GUILD_ID/);
 });

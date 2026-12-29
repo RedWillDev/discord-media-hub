@@ -1,28 +1,37 @@
+import {StartupError} from './startup.js';
+
 export function readConfig(env = process.env) {
+  const fail=message=>{throw new StartupError('configuration',message);};
   function required(key) {
     const value = env[key]?.trim();
-    if (!value) throw new Error('Variable manquante : ' + key);
+    if (!value) fail('Variable manquante : '+key);
+    return value;
+  }
+  function snowflake(key,optional=false) {
+    const value=optional?(env[key]?.trim()||''):required(key);
+    if(value&&!/^\d{17,20}$/.test(value))fail(key+' doit être un identifiant Discord numérique de 17 à 20 chiffres, entre guillemets dans Compose.');
     return value;
   }
   function url(key) {
-    const value = new URL(required(key));
-    if (!['http:', 'https:'].includes(value.protocol) || value.username || value.password || value.search || value.hash) throw new Error(key + ' invalide');
+    const raw=required(key);
+    let value;
+    try{value=new URL(raw);}catch{fail(key+' est invalide : indique une URL complète avec http:// ou https://.');}
+    if (!['http:', 'https:'].includes(value.protocol) || value.username || value.password || value.search || value.hash) fail(key+' invalide : utilise une URL HTTP(S) sans identifiants, paramètres ni fragment.');
     return value.href.replace(/\/$/, '');
   }
-  const cinema = env.ENABLE_CINEMA !== 'false';
-  const bitrate = Number(env.JELLYFIN_MAX_BITRATE || 4000000);
-  if (!Number.isFinite(bitrate) || bitrate < 500000 || bitrate > 20000000) throw new Error('JELLYFIN_MAX_BITRATE invalide');
-  const music = env.ENABLE_MUSIC !== 'false';
-  if (!cinema && !music) throw new Error('Active au moins un module');
-  return {
-    token: required('DISCORD_TOKEN'),
-    clientId: required('DISCORD_CLIENT_ID'),
-    guildId: required('DISCORD_GUILD_ID'),
-    secret: cinema ? required('DISCORD_CLIENT_SECRET') : '',
-    roleId: env.DISCORD_ALLOWED_ROLE_ID?.trim() || '',
-    port: Number(env.PORT || 3000),
-    cinema, music,
-    jellyfin: cinema ? {url:url('JELLYFIN_URL'), username:required('JELLYFIN_USER'), password:required('JELLYFIN_PASSWORD'), maxBitrate:bitrate} : null,
-    navidrome: music ? {url:url('NAVIDROME_URL'), apiKey:env.NAVIDROME_API_KEY?.trim(), username:env.NAVIDROME_USER?.trim(),password:env.NAVIDROME_PASSWORD} : null
-  };
+  const cinema=env.ENABLE_CINEMA!=='false',music=env.ENABLE_MUSIC!=='false';
+  const bitrate=Number(env.JELLYFIN_MAX_BITRATE||4000000);
+  const port=Number(env.PORT||3000);
+  if(!Number.isInteger(port)||port<1||port>65535)fail('PORT invalide.');
+  if(!Number.isFinite(bitrate)||bitrate<500000||bitrate>20000000)fail('JELLYFIN_MAX_BITRATE doit être compris entre 500000 et 20000000.');
+  if(!cinema&&!music)fail('Active au moins un module.');
+  const token=required('DISCORD_TOKEN');
+  const clientId=snowflake('DISCORD_CLIENT_ID');
+  const guildId=snowflake('DISCORD_GUILD_ID');
+  const secret=cinema?required('DISCORD_CLIENT_SECRET'):'';
+  const roleId=snowflake('DISCORD_ALLOWED_ROLE_ID',true);
+  const jellyfin=cinema?{url:url('JELLYFIN_URL'),username:required('JELLYFIN_USER'),password:required('JELLYFIN_PASSWORD'),maxBitrate:bitrate}:null;
+  const navidrome=music?{url:url('NAVIDROME_URL'),apiKey:env.NAVIDROME_API_KEY?.trim(),username:env.NAVIDROME_USER?.trim(),password:env.NAVIDROME_PASSWORD}:null;
+  if(navidrome&&!navidrome.apiKey&&(!navidrome.username||!navidrome.password))fail('Navidrome : renseigne NAVIDROME_API_KEY ou NAVIDROME_USER et NAVIDROME_PASSWORD.');
+  return {token,clientId,guildId,secret,roleId,port,cinema,music,jellyfin,navidrome};
 }

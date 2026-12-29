@@ -2,6 +2,7 @@ import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,PermissionsBit
 import {joinVoiceChannel,createAudioPlayer,createAudioResource,AudioPlayerStatus,VoiceConnectionStatus,entersState,StreamType} from '@discordjs/voice';
 import {spawn} from 'node:child_process';
 import {Readable} from 'node:stream';
+import {StartupError} from './startup.js';
 
 function fail(message,status=400) {return Object.assign(new Error(message),{status});}
 function command(name,description,option) {
@@ -24,15 +25,24 @@ export class Bot {
     this.client.on(Events.Error,()=>console.error('Erreur Gateway Discord.'));
   }
   async start() {
+    this.startupStage='connexion Discord';
+    console.log('Connexion à Discord…');
     await new Promise((resolve,reject)=>{
-      this.client.once(Events.ClientReady,resolve);
-      this.client.login(this.config.token).catch(reject);
+      const timer=setTimeout(()=>{this.client.off(Events.ClientReady,ready);reject(new StartupError('connexion Discord','Connexion non établie après 60 secondes. Vérifie le réseau du conteneur et le Bot Token.'));},60000);
+      const ready=()=>{clearTimeout(timer);resolve();};
+      this.client.once(Events.ClientReady,ready);
+      this.client.login(this.config.token).catch(error=>{clearTimeout(timer);this.client.off(Events.ClientReady,ready);reject(error);});
     });
-    if(this.client.user.id!==this.config.clientId) throw new Error('DISCORD_CLIENT_ID ne correspond pas au bot.');
+    if(this.client.user.id!==this.config.clientId) throw new StartupError('application Discord','DISCORD_CLIENT_ID ne correspond pas au bot connecté. Copie Application ID depuis General Information de la même application que le Bot Token.');
+    this.startupStage='serveur Discord';
+    console.log('Bot authentifié. Vérification du serveur…');
+    if(!this.client.guilds.cache.has(this.config.guildId))throw new StartupError('serveur Discord','DISCORD_GUILD_ID ne correspond à aucun serveur du bot. Copie l’identifiant du serveur (clic droit → Copier l’identifiant) et vérifie que le bot a été invité.');
     const guild=await this.client.guilds.fetch(this.config.guildId);
     const cmds=[];
     if(this.config.cinema) cmds.push(command('cinema','Ouvrir Media Hub dans ce salon vocal'));
     if(this.config.music) cmds.push(command('play','Ajouter un morceau Navidrome','Titre ou artiste'),command('album','Ajouter un album','Nom de l’album'),command('playlist','Ajouter une playlist','Nom de la playlist'),command('radio','Ajouter des titres aléatoires'),command('queue','Afficher la file musicale'),command('pause','Mettre en pause'),command('resume','Reprendre'),command('skip','Passer au morceau suivant'),command('stop','Arrêter et quitter le vocal'));
+    this.startupStage='commandes slash';
+    console.log('Serveur trouvé. Enregistrement des commandes…');
     await guild.commands.set(cmds);
     console.log('Bot connecté ; commandes enregistrées.');
   }

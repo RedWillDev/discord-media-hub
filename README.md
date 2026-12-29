@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.1.1 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.1.2 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.1` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.2` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -73,6 +73,12 @@ docker compose logs -f discord-media-hub
 ```
 
 Attends « Bot connecté ; commandes enregistrées » et « Media Hub prêt sur le port 3000 ».
+
+## Installer le menu dans Discord
+
+Crée un salon textuel (par exemple **#media-hub**), puis lance **`/dashboard`** avec un compte qui peut gérer le serveur. Le bot poste un panneau permanent avec recherche de titres (jusqu'à cinq à la fois), ajout d'albums et playlists, aléatoire, file d'attente et contrôles. Les résultats et la file sont visibles uniquement par la personne qui clique. Les boutons continuent de fonctionner après un redémarrage du conteneur. Tu peux épingler le message dans le salon. Une nouvelle exécution de la commande poste un nouveau panneau.
+
+Le bouton Cinéma indique le chat du salon vocal où lancer `/cinema`. Le partage du lecteur vidéo via l'Activity nécessite toujours sa configuration HTTPS. Les permissions et le rôle optionnel configurés sur le bot restent appliqués aux actions du menu.
 
 ## 4. Tester Navidrome (sans SWAG)
 

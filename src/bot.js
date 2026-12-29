@@ -3,6 +3,7 @@ import {joinVoiceChannel,createAudioPlayer,createAudioResource,AudioPlayerStatus
 import {spawn} from 'node:child_process';
 import {Readable} from 'node:stream';
 import {StartupError} from './startup.js';
+import {dashboardCommand,dashboardPayload,menuPrefix,menuActions,queryActions,searchModal,searchResultPayload,queueText} from './dashboard.js';
 
 function fail(message,status=400) {return Object.assign(new Error(message),{status});}
 function command(name,description,option) {
@@ -38,7 +39,7 @@ export class Bot {
     console.log('Bot authentifié. Vérification du serveur…');
     if(!this.client.guilds.cache.has(this.config.guildId))throw new StartupError('serveur Discord','DISCORD_GUILD_ID ne correspond à aucun serveur du bot. Copie l’identifiant du serveur (clic droit → Copier l’identifiant) et vérifie que le bot a été invité.');
     const guild=await this.client.guilds.fetch(this.config.guildId);
-    const cmds=[];
+    const cmds=[dashboardCommand()];
     if(this.config.cinema) cmds.push(command('cinema','Ouvrir Media Hub dans ce salon vocal'));
     if(this.config.music) cmds.push(command('play','Ajouter un morceau Navidrome','Titre ou artiste'),command('album','Ajouter un album','Nom de l’album'),command('playlist','Ajouter une playlist','Nom de la playlist'),command('radio','Ajouter des titres aléatoires'),command('queue','Afficher la file musicale'),command('pause','Mettre en pause'),command('resume','Reprendre'),command('skip','Passer au morceau suivant'),command('stop','Arrêter et quitter le vocal'));
     this.startupStage='commandes slash';
@@ -137,11 +138,68 @@ export class Bot {
     else if(action==='skip'){this.cleanupJob(m);m.current=null;m.player.stop(true);void this.advance(m);}
     else throw fail('Action inconnue.');
   }
+  async postDashboard(i) {
+    if(!i.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild))throw fail('Seule une personne pouvant gérer le serveur peut installer ce menu.',403);
+    await i.reply(dashboardPayload(this.config));
+  }
+  async menuInteraction(i,channel) {
+    const action=i.customId.slice(menuPrefix.length);
+    if(i.isButton()) {
+      if(!menuActions.has(action))return;
+      if(action==='cinema') {
+        if(!this.config.cinema)throw fail('Le module cinéma est désactivé.',404);
+        await this.authorized(i.user.id,channel);
+        if(i.channelId===channel)return i.launchActivity();
+        return i.reply({content:'Ouvre le chat de ton salon vocal <#'+channel+'> et lance **/cinema**. Les autres membres pourront rejoindre la séance.',flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
+      }
+      if(!this.config.music)throw fail('Le module musique est désactivé.',404);
+      if(queryActions.has(action)) {
+        if(!channel)throw fail('Rejoins un salon vocal avant de rechercher.',403);
+        return i.showModal(searchModal(action));
+      }
+      await i.deferReply({flags:MessageFlags.Ephemeral});
+      await this.authorized(i.user.id,channel);
+      if(action==='queue')return i.editReply({content:queueText(this.snapshot(channel)),allowedMentions:{parse:[]}});
+      if(action==='radio') {
+        const n=await this.enqueue(i.user.id,channel,await this.nav.random());
+        return i.editReply({content:n+' titre(s) aléatoire(s) ajouté(s).',allowedMentions:{parse:[]}});
+      }
+      await this.control(i.user.id,channel,action);
+      return i.editReply({content:{pause:'Lecture en pause.',resume:'Lecture reprise.',skip:'Morceau suivant.',stop:'Lecture arrêtée.'}[action],allowedMentions:{parse:[]}});
+    }
+    if(!this.config.music)throw fail('Le module musique est désactivé.',404);
+    if(i.isModalSubmit()&&action.startsWith('query:')) {
+      const kind=action.slice(6);if(!queryActions.has(kind))return;
+      await i.deferReply({flags:MessageFlags.Ephemeral});
+      await this.authorized(i.user.id,channel);
+      const query=i.fields.getTextInputValue('query').trim().slice(0,120);
+      if(!query)throw fail('Saisis un titre, un artiste ou un nom.');
+      if(kind==='search')return i.editReply(searchResultPayload(await this.nav.search(query)));
+      const tracks=kind==='album'?await this.nav.album(query):await this.nav.playlist(query);
+      const n=await this.enqueue(i.user.id,channel,tracks);
+      return i.editReply({content:n+' titre(s) ajouté(s).',allowedMentions:{parse:[]}});
+    }
+    if(i.isStringSelectMenu()&&action==='select') {
+      await i.deferReply({flags:MessageFlags.Ephemeral});
+      await this.authorized(i.user.id,channel);
+      const values=[...new Set(i.values||[])];
+      if(!values.length||values.length>5)throw fail('Sélectionne entre un et cinq morceaux.');
+      const tracks=await Promise.all(values.map(id=>this.nav.song(id)));
+      const n=await this.enqueue(i.user.id,channel,tracks);
+      return i.editReply({content:n+' titre(s) ajouté(s).',allowedMentions:{parse:[]}});
+    }
+  }
   async interaction(i) {
-    if(!i.isChatInputCommand()||i.guildId!==this.config.guildId)return;
+    if(i.guildId!==this.config.guildId)return;
+    const chat=i.isChatInputCommand();
+    const menu=(i.isButton()||i.isModalSubmit()||i.isStringSelectMenu())&&i.customId?.startsWith(menuPrefix);
+    if(!chat&&!menu)return;
     try {
       const channel=this.voiceChannel(i.user.id);
+      if(menu)return await this.menuInteraction(i,channel);
+      if(i.commandName==='dashboard')return await this.postDashboard(i);
       if(i.commandName==='cinema') {
+        if(!this.config.cinema)throw fail('Le module cinéma est désactivé.',404);
         await this.authorized(i.user.id,channel);
         if(i.channelId!==channel)throw fail('Lance /cinema dans le chat du salon vocal (ou via le lanceur d’Activités).');
         return await i.launchActivity();
@@ -155,9 +213,7 @@ export class Bot {
         const n=await this.enqueue(i.user.id,channel,tracks);
         await i.editReply({content:n+' titre(s) ajouté(s).',allowedMentions:{parse:[]}});
       } else if (i.commandName==='queue') {
-        const state=this.snapshot(channel);
-        const text=[state.current?'En cours : '+state.current.title+' — '+state.current.artist:'Aucune lecture.',...state.queue.slice(0,15).map((t,index)=>(index+1)+'. '+t.title+' — '+t.artist)].join('\n').slice(0,1850);
-        await i.editReply({content:text,allowedMentions:{parse:[]}});
+        await i.editReply({content:queueText(this.snapshot(channel)),allowedMentions:{parse:[]}});
       } else {
         await this.control(i.user.id,channel,i.commandName);await i.editReply('Commande effectuée.');
       }

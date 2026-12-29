@@ -1,20 +1,22 @@
 // A real fullscreen request is optional: Discord controls its outer iframe's permissions.
-export function createCinemaDisplay({document,panel,button,background=[]}) {
+export function createCinemaDisplay({document,panel,button,background=[],onChange=()=>{}}) {
   let theater=false,pending=false;
   const saved=new Map();
   const nativeActive=()=>document.fullscreenElement===panel;
   const nativeAvailable=()=>document.fullscreenEnabled!==false&&typeof panel.requestFullscreen==='function'&&typeof document.exitFullscreen==='function';
   function update(){
     const expanded=theater||nativeActive();
+    panel.classList.toggle('cinema-immersive',expanded);
+    document.body.classList.toggle('cinema-expanded',expanded);
     button.textContent=expanded?'Réduire':nativeAvailable()?'Plein écran':'Agrandir';
     button.title=expanded?'Revenir au lecteur normal (Échap)':'Agrandir le lecteur vidéo';
     button.setAttribute('aria-pressed',String(expanded));
+    onChange(expanded);
   }
   function setTheater(value){
     if(theater===value)return;
     theater=value;
     panel.classList.toggle('cinema-theater',value);
-    document.body.classList.toggle('cinema-expanded',value);
     for(const element of background.filter(Boolean)){
       if(value){saved.set(element,element.inert);element.inert=true;}
       else if(saved.has(element)){element.inert=saved.get(element);saved.delete(element);}

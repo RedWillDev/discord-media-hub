@@ -2,6 +2,7 @@ import './style.css';
 import {DiscordSDK} from '@discord/embedded-app-sdk';
 import Hls from 'hls.js';
 import {createCinemaDisplay} from './cinema-display.js';
+import {createCinemaOverlay} from './cinema-overlay.js';
 import {createAutoPlayback} from './autoplay.js';
 import {createPlaybackSync} from './playback-sync.js';
 import {createPlayerDiagnostics,diagnosticRows} from './player-diagnostics.js';
@@ -11,7 +12,8 @@ import {createLibraryExplorer} from './library.js';
 const $=id=>document.getElementById(id);
 const video=$('video');
 const capabilities=detectCapabilities(video);
-const display=createCinemaDisplay({document,panel:$('cinemaPlayer'),button:$('fullscreen'),background:[document.querySelector('header'),document.querySelector('.tabs'),document.querySelector('#cinema .catalog'),document.querySelector('footer'),$('music')]});
+const overlay=createCinemaOverlay({document,panel:$('cinemaPlayer'),video,controls:document.querySelector('.cinema-controls'),settingsButton:$('playerSettings'),keepVisible:()=>!$('debugPanel').hidden||!$('cinemaError').hidden});
+const display=createCinemaDisplay({document,panel:$('cinemaPlayer'),button:$('fullscreen'),background:[document.querySelector('header'),document.querySelector('.tabs'),document.querySelector('#cinema .catalog'),document.querySelector('footer'),$('music')],onChange:overlay.setExpanded});
 const prefix=window.location.hostname.endsWith('.discordsays.com')?'/.proxy/api':'/api';
 let session=null,sdk=null,hls=null,room=null,loaded=null,seekInProgress=false,tab='cinema',stopped=false,polling=false;
 let readyRequest=null;
@@ -34,9 +36,10 @@ function renderPlayback(){
   const show=item&&playing&&(local.blocked||local.autoMuted);
   $('autoplayNotice').hidden=!show;
   if(show){$('autoplayText').textContent=local.blocked?'Ton client demande une interaction pour démarrer la vidéo.':'Lecture automatique en muet. Active le son si tu le souhaites.';$('autoplayAction').textContent=local.blocked?'Lancer la lecture':'Activer le son';}
+  overlay.sync();
 }
-function displayError(message){$('error').textContent=message;$('error').hidden=false;}
-function clearError(){$('error').hidden=true;}
+function displayError(message){$('error').textContent=message;$('error').hidden=false;$('cinemaError').textContent=message;$('cinemaError').hidden=false;overlay.sync();}
+function clearError(){$('error').hidden=true;$('cinemaError').hidden=true;overlay.sync();}
 async function api(path,body) {
   const headers={};if(session)headers.Authorization='Bearer '+session;
   if(body!==undefined)headers['Content-Type']='application/json';
@@ -69,6 +72,7 @@ async function refreshDebug(){
 }
 function toggleDebug(open){
   $('debugPanel').hidden=!open;$('debugToggle').setAttribute('aria-expanded',String(open));
+  overlay.sync();
   if(debugTimer){clearInterval(debugTimer);debugTimer=null;}
   if(open){debugFetchedAt=0;void refreshDebug();debugTimer=setInterval(()=>void refreshDebug(),1500);}
 }

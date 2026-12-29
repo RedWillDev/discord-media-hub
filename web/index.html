@@ -29,6 +29,7 @@
             </div>
             <div class="player-info"><div><h2 id="nowTitle">Aucune vidéo</h2><p id="hostLabel" class="muted">En attente de l'organisateur</p></div><div class="playback-state"><span id="playStatus" class="live-dot">En attente</span><span id="videoQuality" class="quality-badge" hidden></span></div></div>
             <div class="controls cinema-controls">
+              <p id="cinemaError" class="cinema-error" role="alert" hidden></p>
               <div class="timeline">
                 <span id="elapsed" class="mono">0:00</span>
                 <input id="seek" type="range" min="0" max="1" value="0" step="1" aria-label="Position vidéo" disabled>
@@ -41,11 +42,12 @@
                 <div class="control-spacer"></div>
                 <button id="mute" class="icon-control" aria-label="Couper le son" aria-pressed="false" title="Couper le son">🔊</button>
                 <label class="volume"><input id="volume" type="range" min="0" max="1" value="1" step=".05" aria-label="Volume"></label>
+                <button id="playerSettings" class="secondary player-settings-toggle" type="button" aria-expanded="false" aria-controls="trackSettings" title="Pistes audio et sous-titres">Audio / ST</button>
                 <button id="debugToggle" class="secondary" aria-expanded="false" disabled>Debug</button>
                 <button id="fullscreen" class="secondary" aria-pressed="false" disabled>Plein écran</button>
               </div>
               <div id="autoplayNotice" class="autoplay-notice" role="status" hidden><span id="autoplayText"></span><button id="autoplayAction" class="secondary" type="button">Activer le son</button></div>
-              <div class="track-settings">
+              <div class="track-settings" id="trackSettings">
                 <label>Audio <select id="audioTrack" disabled><option value="">Piste d’origine</option></select></label>
                 <label>Sous-titres <select id="subtitleTrack" disabled><option value="">Désactivés</option></select></label>
               </div>

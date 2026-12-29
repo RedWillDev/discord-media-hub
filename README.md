@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.1.12 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.1.13 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.12` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.13` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -152,7 +152,7 @@ Le backend sert le fichier original (Direct Play avec requêtes HTTP Range) ou l
 
 ### Lecteur cinéma : audio, sous-titres et agrandissement
 
-Le lecteur propose un mode agrandi (plein écran natif lorsque le client l'autorise, sinon agrandissement dans le cadre Discord), une barre de progression, des sauts de dix secondes pour l'organisateur, le volume local et les pistes audio/sous-titres propres à chaque spectateur. Échap permet de quitter le mode agrandi. Pour utiliser tout l'écran lorsque Discord bloque l'API plein écran, agrandis d'abord l'Activity avec les contrôles du client Discord s'ils sont disponibles.
+Le lecteur propose un mode agrandi (plein écran natif lorsque le client l'autorise, sinon agrandissement dans le cadre Discord), une barre de progression, des sauts de dix secondes pour l'organisateur, le volume local et les pistes audio/sous-titres propres à chaque spectateur. Échap permet de quitter le mode agrandi. Pour utiliser tout l'écran lorsque Discord bloque l'API plein écran, agrandis d'abord l'Activity avec les contrôles du client Discord s'ils sont disponibles. En mode agrandi, l’image occupe tout le cadre disponible en conservant ses proportions, sans découpage. Les commandes et le titre sont superposés sur des dégradés translucides, puis se masquent avec le curseur après trois secondes d’inactivité pendant la lecture. Bouge la souris, touche l’image ou utilise le clavier pour les faire réapparaître. Elles restent accessibles en pause, pendant une manipulation, si un menu ou le diagnostic est ouvert ou en cas d’erreur. Le bouton « Audio / ST » ouvre les pistes sans réduire la taille de l’image. Ce mode utilise seulement HTML/CSS/JavaScript : la source, le débit et les codecs ne changent pas.
 
 Les sous-titres texte sont convertis en WebVTT par Jellyfin et transmis via des références opaques, sans recharger la vidéo. Les pistes graphiques (PGS, VobSub…) sont désactivées : leur incrustation nécessiterait un réencodage vidéo. Choisir une piste audio compatible recharge le flux individuel sans réencoder le son ; la lecture se resynchronise sur l’organisateur. Les pistes disponibles dépendent des codecs pris en charge par le client Discord. Aucun domaine ou identifiant Jellyfin n'est ajouté au navigateur.
 

@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.1.9 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.1.10 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.9` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.10` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -156,6 +156,12 @@ Le lecteur propose un mode agrandi (plein écran natif lorsque le client l'autor
 
 Les sous-titres texte sont convertis en WebVTT par Jellyfin et transmis via des références opaques, sans recharger la vidéo. Les pistes graphiques (PGS, VobSub…) sont proposées en incrustation, ce qui requiert un transcodage vidéo et peut augmenter la charge du serveur. Choisir une piste audio recharge le flux individuel ; la lecture se resynchronise sur l'organisateur. Les pistes dépendent du fichier et de la capacité de transcodage réelle de Jellyfin. Aucun domaine ou identifiant Jellyfin n'est ajouté au navigateur.
 
+### Fluidité et diagnostic (Debug)
+
+Le bouton **Debug** affiche les codecs, la résolution source/sortie, le débit demandé, le traitement signalé par Jellyfin (remux, transcodage audio ou vidéo), les motifs, la vitesse d'encodage, le tampon disponible, les coupures, les images perdues, les segments HLS et les recalages. Le rapport est copiable sans URL, clé ni identifiant de session. Le serveur interroge uniquement l'identifiant de lecture propre au spectateur ; si Jellyfin ne fournit pas de rapport de transcodage, le statut reste « Non confirmé », et les causes possibles sont distinguées des motifs confirmés. L'accélération indiquée correspond au réglage Jellyfin, pas à une preuve d'utilisation effective du GPU. Les diagnostics Jellyfin ne sont demandés que lorsque le panneau est ouvert.
+
+Le lecteur privilégie la fluidité : aucun flou graphique ni superposition permanente sur la vidéo, un tampon HLS cible de 45 secondes et des recalages sans sauts répétés lorsque le tampon manque. Si la vitesse d'encodage est durablement inférieure au nombre d'images/s du fichier, vérifie le transcodage matériel, les sous-titres graphiques et la charge du serveur. Si le tampon est stable mais les images perdues augmentent, examine le décodage/affichage du client Discord. Si le tampon se vide, examine le débit réseau et l'encodage. La limite existante de 720p et JELLYFIN_MAX_BITRATE est conservée pour éviter une hausse imprévue de débit.
+
 ### Dépannage : « L’application ne répond plus » ou « Échec de l’interaction » après /cinema
 
 - Vérifie que le bot est en ligne et que les journaux affichent « Bot connecté ; commandes enregistrées ».
@@ -168,7 +174,7 @@ Les sous-titres texte sont convertis en WebVTT par Jellyfin et transmis via des 
 - Jellyfin sert un flux par spectateur. Avec 4 Mbit/s maximum vidéo par spectateur, 5 spectateurs peuvent représenter environ 21 Mbit/s de débit montant, hors overhead.
 - Le serveur Jellyfin doit disposer d'assez de capacité de transcodage. Le lecteur demande H.264/AAC et 720p au maximum.
 - L'Activity utilise HLS (HTTP) et une synchronisation par interrogation toutes les deux secondes, pas du WebRTC.
-- Les langues/sous-titres ne sont pas encore configurables dans l'interface (piste audio par défaut). Pas de SyncPlay natif, de favoris, de persistance inter-redémarrage ni de capture d'écran Discord.
+- Pas de SyncPlay natif, de favoris, de persistance inter-redémarrage ni de capture d'écran Discord.
 - Vérifie les conditions Discord et les droits des médias avant d'ouvrir l'accès à d'autres personnes.
 - Si le client Discord ne charge pas la vidéo ou bloque le flux, vérifie les URL mappings, les règles SWAG et les capacités du client. Ne désactive pas la sécurité du navigateur. Les politiques du proxy Discord peuvent évoluer.
 

@@ -64,7 +64,8 @@ export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
   const closed=()=>abort.abort();
   res.once('close',closed);
   try {
-    const r=await jellyfin.request(entry.url,{signal:abort.signal,headers:req.headers.range?{Range:req.headers.range}:{}});
+    const deviceId=session.playback?.version===entry.version?session.playback.deviceId:undefined;
+    const r=await jellyfin.request(entry.url,{signal:abort.signal,deviceId,headers:req.headers.range?{Range:req.headers.range}:{}});
     const type=r.headers.get('content-type')||'application/octet-stream';
     res.set('Cache-Control','private, no-store');
     if(/\/Subtitles\/\d+\/0\/Stream\.vtt$/i.test(entry.url.pathname)) {

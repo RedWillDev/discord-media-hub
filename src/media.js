@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import {describeSource,sanitizeTranscoding} from './playback-diagnostics.js';
 
 export class MediaError extends Error {
   constructor(message, status = 502) { super(message); this.status = status; }
@@ -96,10 +97,10 @@ export class Jellyfin {
     this.config=config; this.fetcher=fetcher; this.token=null; this.uid=null; this.loginPromise=null;
   }
   base(path) { return new URL(this.config.url + '/' + path.replace(/^\//,'')); }
-  authorization(token) {
-    return 'MediaBrowser Client="Discord Media Hub", Device="Server", DeviceId="discord-media-hub", Version="0.1.0"' + (token ? ', Token="'+token+'"' : '');
+  authorization(token,deviceId='discord-media-hub') {
+    return 'MediaBrowser Client="Discord Media Hub", Device="Server", DeviceId="'+deviceId+'", Version="0.1.0"' + (token ? ', Token="'+token+'"' : '');
   }
-  headers(token) {return {Authorization:this.authorization(token),'X-Emby-Token':token};}
+  headers(token,deviceId) {return {Authorization:this.authorization(token,deviceId),'X-Emby-Token':token};}
   async login() {
     if(this.token&&this.uid) return;
     if(!this.loginPromise) this.loginPromise=(async()=>{
@@ -135,7 +136,9 @@ export class Jellyfin {
     if(target.origin!==base.origin||!target.pathname.startsWith(base.pathname)||target.username||target.password||options.method&&options.method.toUpperCase()!=='GET')throw new MediaError('Requête média externe ou non autorisée.');
     // Only read requests to the configured Jellyfin host ever receive the token.
     await this.login();
-    const send=()=>this.fetcher(target,{signal:AbortSignal.timeout(30000),...options,redirect:'error',headers:{...options.headers,...this.headers(this.token)}});
+    const {deviceId,...requestOptions}=options;
+    const device=typeof deviceId==='string'&&/^discord-media-hub-[a-f0-9]{24}$/.test(deviceId)?deviceId:undefined;
+    const send=()=>this.fetcher(target,{signal:AbortSignal.timeout(30000),...requestOptions,redirect:'error',headers:{...options.headers,...this.headers(this.token,device)}});
     let r=await send();
     if(r.status===401&&!this.config.apiKey) {
       await r.body?.cancel(); this.token=null;this.uid=null; await this.login(); r=await send();
@@ -185,7 +188,8 @@ export class Jellyfin {
     if(!trackIndex(index)||!streams.some(s=>s.Index===index&&s.Type==='Subtitle'&&textSubtitle(s)))throw new MediaError('Sous-titre texte indisponible',400);
     return this.base('Videos/'+id+'/'+validateId(source.Id)+'/Subtitles/'+index+'/0/Stream.vtt');
   }
-  async playback(id,{audioIndex=null,burnSubtitleIndex=null}={}) {
+  async playback(id,options={}) {return (await this.preparePlayback(id,options)).url;}
+  async preparePlayback(id,{audioIndex=null,burnSubtitleIndex=null}={}) {
     id=validateId(id);
     const item=await this.getItem(id);
     this.item(item);
@@ -194,7 +198,7 @@ export class Jellyfin {
     if(burnSubtitleIndex!==null&&(!trackIndex(burnSubtitleIndex)||!streams.some(s=>s.Index===burnSubtitleIndex&&s.Type==='Subtitle'&&!textSubtitle(s))))throw new MediaError('Sous-titre à incruster indisponible',400);
     const url=this.base('Videos/'+id+'/master.m3u8');
     url.search=new URLSearchParams({
-      UserId:this.uid, DeviceId:'discord-media-hub', MediaSourceId:source.Id,
+      UserId:this.uid, DeviceId:'discord-media-hub-'+randomBytes(12).toString('hex'), MediaSourceId:source.Id,
       PlaySessionId:randomBytes(16).toString('hex'), VideoCodec:'h264', AudioCodec:'aac',
       VideoBitrate:String(this.config.maxBitrate), AudioBitrate:'128000', MaxWidth:'1280',
       MaxHeight:'720', SegmentContainer:'ts', MinSegments:'1', BreakOnNonKeyFrames:'false',
@@ -209,6 +213,16 @@ export class Jellyfin {
       url.searchParams.set('AllowVideoStreamCopy','false');
       url.searchParams.set('EnableAutoStreamCopy','false');
     }
-    return url;
+    return {url,source:describeSource(source,streams,audio),requested:{maxBitrate:this.config.maxBitrate,maxWidth:1280,maxHeight:720,burnSubtitles:burnSubtitleIndex!==null}};
+  }
+  async transcodingInfo(deviceId){
+    if(typeof deviceId!=='string'||!/^discord-media-hub-[a-f0-9]{24}$/.test(deviceId))return null;
+    const url=this.base('Sessions');url.searchParams.set('deviceId',deviceId);
+    try{
+      const data=await (await this.request(url,{signal:AbortSignal.timeout(3000)})).json();
+      // No matching device (or no active report) is NOT evidence of direct play.
+      const matches=Array.isArray(data)?data.filter(s=>s?.DeviceId===deviceId):[];
+      return matches.length===1?sanitizeTranscoding(matches[0].TranscodingInfo):null;
+    }catch{return null;}
   }
 }

@@ -6,7 +6,7 @@
 .cinema-player{background:#12151c;box-shadow:0 12px 36px #05071050;border-color:#343342}
 .cinema-player .screen{background:#050609;border-radius:15px 15px 0 0}
 .screen-badges{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;pointer-events:none}
-.screen-badges .live-dot,.quality-badge{backdrop-filter:blur(8px);background:#12151bd9;color:#eef1f7;border:1px solid #ffffff24;font-size:11px;font-weight:650;padding:5px 9px;border-radius:7px}
+.screen-badges .live-dot,.quality-badge{background:#12151bd9;color:#eef1f7;border:1px solid #ffffff24;font-size:11px;font-weight:650;padding:5px 9px;border-radius:7px}
 .screen-badges .live-dot.playing{color:#91e7b5}.quality-badge{font-variant-numeric:tabular-nums}
 .cinema-player .player-info{padding:16px 18px 4px;min-width:0}.cinema-player .player-info>div{min-width:0}.cinema-player #nowTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(16px,2.3vw,22px);font-weight:720;letter-spacing:-.4px}
 .cinema-controls{display:flex;flex-direction:column;align-items:stretch;gap:12px;padding:12px 18px 18px}.timeline,.controlbar{display:flex;align-items:center;gap:10px;min-width:0}.timeline .mono{flex:0 0 auto;min-width:34px}.timeline .mono:last-child{text-align:right}.timeline #seek{width:100%;margin:0;height:18px;min-width:0;cursor:pointer}.controlbar{flex-wrap:wrap;gap:7px}.control-spacer{flex:1;min-width:0}.controlbar button{white-space:nowrap;min-height:36px}.play-button{min-width:104px;background:#825de8}.icon-control{border:1px solid transparent;background:#252a35;color:#e8ebfa;font-size:13px;font-weight:650;padding:8px 10px;border-radius:8px}.icon-control:hover:not(:disabled){background:#353d4c}.controls .volume{margin:0}.controls #volume{width:64px}.track-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding-top:10px;border-top:1px solid #2e3544}.track-settings label{display:grid;gap:5px;color:#aab3c5;font-size:11px;font-weight:650;min-width:0}.track-settings select{min-width:0;width:100%;background:#202635;color:#edf0fa;border:1px solid #3b4454;border-radius:8px;padding:8px;font:inherit;font-size:13px;cursor:pointer}.track-settings select:focus-visible{outline:2px solid #b4a0ff;outline-offset:2px}.track-settings select:disabled{opacity:.55;cursor:not-allowed}.track-notice{margin:0;color:#e1c4a4;font-size:12px}.screen video::cue{color:#fff;background:#101014d9;text-shadow:0 2px 3px #000}
@@ -17,3 +17,20 @@ body.cinema-expanded{overflow:hidden}.cinema-player.cinema-theater{position:fixe
 
 .autoplay-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 11px;background:#28213d;border:1px solid #625480;border-radius:8px;color:#e4dcff;font-size:12px}.autoplay-notice button{flex-shrink:0;padding:7px 10px}.autoplay-notice span{min-width:0}.screen-badges .live-dot.preparing{color:#eed8a0}
 @media(max-width:480px){.autoplay-notice{flex-wrap:wrap;gap:6px;padding:7px}.autoplay-notice button{margin-left:auto}}
+
+/* Playback first: keep video pixels free of filters, shadows, rounded clipping and overlays. */
+.cinema-player{box-shadow:none;border-radius:8px;overflow:visible}
+.cinema-player .screen{border-radius:0;overflow:visible;background:#000}
+.cinema-player .screen video{background:#000;min-width:0;min-height:0}
+.cinema-player .screen-empty{background:#11151e}
+.cinema-player button:hover:not(:disabled){filter:none}
+.playback-state{display:flex;flex:0 0 auto;gap:6px;align-items:center}
+.playback-state .live-dot,.playback-state .quality-badge{background:#202531;color:#cdd5e3;border:1px solid #303747;border-radius:5px;font-size:11px;padding:4px 7px;white-space:nowrap;backdrop-filter:none}
+.playback-state .live-dot.playing{color:#91e7b5}.playback-state .live-dot.preparing{color:#eed8a0}
+.debug-panel{padding:10px;border:1px solid #303747;border-radius:6px;background:#11151e;font-size:12px}
+.debug-header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.debug-header button{padding:5px 9px}
+.debug-panel dl{margin:8px 0;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:4px 10px;user-select:text;max-height:30vh;overflow:auto}
+.debug-panel dt{color:#aab3c5}.debug-panel dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.debug-panel p{font-size:11px}
+@media(max-width:500px){.playback-state{flex-wrap:wrap;justify-content:flex-end}.debug-panel dl{grid-template-columns:1fr}.debug-panel dd{margin-bottom:5px}}

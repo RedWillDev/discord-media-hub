@@ -4,7 +4,7 @@ export const positionAt = (state, now=Date.now()) => Math.max(0, Math.min(state.
 export class Rooms {
   constructor(now=Date.now) { this.now=now; this.rooms=new Map(); }
   get(channel) {
-    if(!this.rooms.has(channel)) this.rooms.set(channel,{host:null,item:null,position:0,playing:false,autoplayPending:false,updatedAt:this.now(),revision:0,mediaVersion:null});
+    if(!this.rooms.has(channel)) this.rooms.set(channel,{host:null,item:null,position:0,playing:false,autoplayPending:false,updatedAt:this.now(),revision:0,seekVersion:0,mediaVersion:null});
     return this.rooms.get(channel);
   }
   claim(channel,user,hostPresent) {
@@ -35,8 +35,8 @@ export class Rooms {
     const now=this.now(); let next=positionAt(r,now);
     if(action==='seek') {
       if(!Number.isFinite(position)||position<0) throw Object.assign(new Error('Position invalide.'),{status:400});
-      next=Math.min(position,r.item.duration||position);
-    } else if(action==='play'){if(r.item.duration>0&&next>=r.item.duration)next=0;r.playing=true;r.autoplayPending=false;}
+      next=Math.min(position,r.item.duration||position);r.seekVersion++;
+    } else if(action==='play'){if(r.item.duration>0&&next>=r.item.duration){next=0;r.seekVersion++;}r.playing=true;r.autoplayPending=false;}
     else if(action==='pause'){r.playing=false;r.autoplayPending=false;}
     else throw Object.assign(new Error('Action inconnue.'),{status:400});
     Object.assign(r,{position:next,updatedAt:now,revision:r.revision+1});
@@ -46,6 +46,6 @@ export class Rooms {
     const r=this.get(channel);
     const position=positionAt(r,this.now());
     if(r.playing&&r.item?.duration>0&&position>=r.item.duration){Object.assign(r,{position,playing:false,autoplayPending:false,updatedAt:this.now(),revision:r.revision+1});}
-    return {item:r.item,host:r.host,canControl:r.host===user,playing:r.playing,autoplayPending:r.autoplayPending,position,revision:r.revision,mediaVersion:r.mediaVersion};
+    return {item:r.item,host:r.host,canControl:r.host===user,playing:r.playing,autoplayPending:r.autoplayPending,position,revision:r.revision,seekVersion:r.seekVersion,mediaVersion:r.mediaVersion};
   }
 }

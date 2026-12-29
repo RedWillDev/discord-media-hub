@@ -4,6 +4,7 @@ import {resolve} from 'node:path';
 import {Rooms} from './rooms.js';
 import {Tickets,serveHls} from './hls.js';
 import {validateId,MediaError} from './media.js';
+import {expectedReasons} from './playback-diagnostics.js';
 
 const SESSION_TTL=8*3600e3;
 const token=()=>randomBytes(32).toString('base64url');
@@ -97,13 +98,28 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
     const key=JSON.stringify([audioIndex,burnSubtitleIndex]);
     const sequence=s.streamSequence=(s.streamSequence||0)+1;
     if(s.playback?.version!==version||s.playback.key!==key||!tickets.get(s.playback.ticket)) {
-      const url=await jellyfin.playback(r.item.id,{audioIndex,burnSubtitleIndex});
+      const choice={audioIndex,burnSubtitleIndex};
+      const prepared=jellyfin.preparePlayback?await jellyfin.preparePlayback(r.item.id,choice):{url:await jellyfin.playback(r.item.id,choice),source:null,requested:null};
+      const {url,source,requested}=prepared;
       if(rooms.get(s.channel).mediaVersion!==version||s.streamSequence!==sequence)throw error('Vidéo modifiée.',409);
       tickets.revokeSession(req.sessionId);
       const mediaToken=tickets.issue(req.sessionId,version,url);
-      s.playback={version,key,ticket:mediaToken};
+      s.playback={version,key,ticket:mediaToken,deviceId:url.searchParams.get('DeviceId'),source,requested,diagnosticCache:null,diagnosticPending:null};
     }
     res.json({url:'./media/'+s.playback.ticket+'.m3u8'});
+  });
+  app.get('/api/room/diagnostics',auth,async(req,res)=>{
+    const s=req.session,r=rooms.get(s.channel),p=s.playback;
+    if(!p||r.mediaVersion!==req.query.mediaVersion||p.version!==r.mediaVersion||!tickets.get(p.ticket))throw error('Vidéo modifiée.',409);
+    if(!p.diagnosticCache||Date.now()-p.diagnosticCache.time>5000){
+      if(!p.diagnosticPending)p.diagnosticPending=(async()=>{
+        const actual=jellyfin.transcodingInfo?await jellyfin.transcodingInfo(p.deviceId):null;
+        p.diagnosticCache={time:Date.now(),actual}; 
+      })().finally(()=>{p.diagnosticPending=null;});
+      await p.diagnosticPending;
+    }
+    if(s.playback!==p||rooms.get(s.channel).mediaVersion!==p.version)throw error('Vidéo modifiée.',409);
+    res.json({source:p.source,requested:p.requested,actual:p.diagnosticCache.actual,expectedReasons:expectedReasons(p.source,p.requested),transport:'HLS'});
   });
   app.post('/api/room/subtitle',auth,async(req,res)=>{
     const s=req.session,r=rooms.get(s.channel),version=r.mediaVersion;

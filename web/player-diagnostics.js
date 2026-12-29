@@ -3,7 +3,7 @@ const number=(n,d=0)=>Number.isFinite(n)?Number(n).toFixed(d):'—';
 const mbps=n=>Number.isFinite(n)&&n>0?number(n/1e6,2)+' Mbit/s':'—';
 const size=(w,h)=>w>0&&h>0?w+' × '+h:'—';
 const codec=c=>typeof c==='string'&&/^[a-zA-Z0-9._-]{1,32}$/.test(c)?c.toUpperCase():'—';
-const labels={remux:'Remux HLS — vidéo et audio copiés','audio-transcode':'Transcodage audio — vidéo copiée','video-transcode':'Transcodage vidéo'};
+const labels={'direct-play':'Direct Play — fichier original, sans conversion',remux:'Remux HLS — vidéo et audio copiés','audio-transcode':'Transcodage audio — vidéo copiée','video-transcode':'Transcodage vidéo'};
 const reasonLabels={ContainerNotSupported:'Conteneur incompatible',VideoCodecNotSupported:'Codec vidéo incompatible',AudioCodecNotSupported:'Codec audio incompatible',VideoResolutionNotSupported:'Résolution supérieure à la limite',VideoBitrateNotSupported:'Débit vidéo trop élevé',ContainerBitrateExceedsLimit:'Débit du fichier trop élevé',AudioChannelsNotSupported:'Canaux audio incompatibles',SubtitleBurnIn:'Sous-titres incrustés',SubtitleCodecNotSupported:'Codec de sous-titres incompatible'};
 const reasonText=values=>values?.length?values.map(v=>reasonLabels[v]||v).join(' · '):'—';
 export function createPlayerDiagnostics(video,{clock=()=>performance.now()}={}){
@@ -31,7 +31,7 @@ export function createPlayerDiagnostics(video,{clock=()=>performance.now()}={}){
   }
   reset();return {reset,fragment,error,snapshot};
 }
-export function diagnosticRows({video,local,remote,hls,sync,room}){
+export function diagnosticRows({video,local,remote,hls,transport,sync,room}){
   const src=remote?.source,actual=remote?.actual,requested=remote?.requested,level=hls?.levels?.[hls.currentLevel];
   // A different delivered codec or resolution is evidence of conversion, not proof of copy
   // when the values happen to be equal. Client-side evidence stays separate from Jellyfin's report.
@@ -42,19 +42,19 @@ export function diagnosticRows({video,local,remote,hls,sync,room}){
   const videoChanged=Boolean(src?.videoCodec&&hlsVideo&&src.videoCodec!==hlsVideo)||Boolean(src?.width&&src?.height&&video.videoWidth&&video.videoHeight&&(src.width!==video.videoWidth||src.height!==video.videoHeight));
   const audioChanged=Boolean(src?.audioCodec&&hlsAudio&&src.audioCodec!==hlsAudio);
   const observed=videoChanged?'Conversion vidéo probable (codec ou taille différents)':audioChanged?'Conversion audio probable (codec différent)':requested?.burnSubtitles?'Incrustation demandée : transcodage vidéo attendu':'Pas de conclusion avec les seules données client';
-  const mode=actual?labels[actual.mode]:'Non confirmé par Jellyfin';
+  const mode=actual?labels[actual.mode]:transport==='direct'?'Lecture directe demandée':'Non confirmé par Jellyfin';
   const notAvailable='—';
   return [
     ['Traitement Jellyfin',mode||notAvailable],
     ...(!actual?[['Observation du flux',observed]]:[]),
     ['Source',src?[codec(src.videoCodec),codec(src.audioCodec),size(src.width,src.height),number(src.fps,2)+' i/s',mbps(src.bitrate)].join(' · '):notAvailable],
     ['Flux reçu', [size(video.videoWidth,video.videoHeight),codec(actual?.videoCodec||level?.videoCodec),codec(actual?.audioCodec||level?.audioCodec),mbps(actual?.bitrate||level?.bitrate)].join(' · ')],
-    ['Limite demandée',requested?size(requested.maxWidth,requested.maxHeight)+' · '+mbps(requested.maxBitrate)+' vidéo':notAvailable],
+    ['Limite demandée',requested?(requested.maxWidth&&requested.maxHeight?size(requested.maxWidth,requested.maxHeight):'Résolution originale')+' · '+(requested.maxBitrate?mbps(requested.maxBitrate)+' vidéo (conversion)':'Débit original'):notAvailable],
     ['Motifs confirmés',actual?reasonText(actual.reasons):notAvailable],
     ['Causes possibles (source)',reasonText(remote?.expectedReasons)],
     ['Vitesse encodage',actual?.fps!=null?number(actual.fps,1)+' i/s'+(src?.fps>0?' · '+number(actual.fps/src.fps,2)+'× temps réel':''):notAvailable],
     ['Accélération configurée',actual?.hardwareSetting?actual.hardwareSetting.toUpperCase()+' (réglage serveur)':notAvailable],
-    ['Lecteur',hls?'HLS.js · MSE':'HLS natif'],
+    ['Lecteur',transport==='direct'?'HTML5 · fichier original':hls?'HLS.js · MSE':'HLS natif'],
     ['Tampon vidéo',number(local.buffer,1)+' s'],
     ['Images perdues',local.dropped===null?notAvailable:local.dropped+' / '+local.total+(local.total>0?' ('+number(local.dropped/local.total*100,1)+' %)':'')],
     ['Coupures (buffering)',local.stalls+' · '+number(local.stallSeconds,1)+' s'],

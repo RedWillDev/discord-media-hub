@@ -7,7 +7,7 @@ const enumValue=(value,allowed)=>typeof value==='string'&&allowed.has(value.toLo
 const num=(value,max=1e9)=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=max?value:null;
 export function describeSource(source,streams,audioIndex){
   const v=streams.find(s=>s.Type==='Video'),a=streams.find(s=>s.Type==='Audio'&&s.Index===audioIndex)||streams.find(s=>s.Type==='Audio');
-  return {container:enumValue(source.Container,containers),videoCodec:enumValue(v?.Codec,codecs),audioCodec:enumValue(a?.Codec,codecs),
+  return {container:enumValue(typeof source.Container==='string'?source.Container.split(',')[0]:source.Container,containers),videoCodec:enumValue(v?.Codec,codecs),audioCodec:enumValue(a?.Codec,codecs),
     width:num(v?.Width,16384),height:num(v?.Height,16384),fps:num(v?.AverageFrameRate??v?.RealFrameRate,300),
     bitrate:num(source.Bitrate),videoBitrate:num(v?.BitRate),audioChannels:num(a?.Channels,64)};
 }
@@ -22,11 +22,11 @@ export function sanitizeTranscoding(info){
 export function expectedReasons(source,request){
   if(!source||!request)return [];
   return [
-    ...(source.videoCodec&&source.videoCodec!=='h264'?['VideoCodecNotSupported']:[]),
-    ...(source.audioCodec&&source.audioCodec!=='aac'?['AudioCodecNotSupported']:[]),
-    ...(source.width>request.maxWidth||source.height>request.maxHeight?['VideoResolutionNotSupported']:[]),
-    ...(source.videoBitrate>request.maxBitrate?['VideoBitrateNotSupported']:[]),
-    ...(source.audioChannels>2?['AudioChannelsNotSupported']:[]),
+    ...(source.videoCodec&&source.videoCodec!==(request.videoCodec||'h264')?['VideoCodecNotSupported']:[]),
+    ...(source.audioCodec&&source.audioCodec!==(request.audioCodec||'aac')?['AudioCodecNotSupported']:[]),
+    ...((request.maxWidth>0&&source.width>request.maxWidth)||(request.maxHeight>0&&source.height>request.maxHeight)?['VideoResolutionNotSupported']:[]),
+    ...(request.maxBitrate>0&&source.videoBitrate>request.maxBitrate?['VideoBitrateNotSupported']:[]),
+    ...(request.copyAudio!==true&&source.audioChannels>2?['AudioChannelsNotSupported']:[]),
     ...(request.burnSubtitles?['SubtitleBurnIn']:[])
   ];
 }

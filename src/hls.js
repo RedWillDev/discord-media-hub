@@ -60,12 +60,18 @@ export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
   if(!entry) throw new MediaError('Flux expiré',404);
   const session=await check(entry.session);
   if(rooms.get(session.channel).mediaVersion!==entry.version) throw new MediaError('Flux remplacé',410);
+  const direct=session.playback?.ticket===req.params.ticket&&session.playback.transport==='direct';
+  const playback=direct?session.playback:null;
+  const range=req.headers.range;
+  if(range&&(typeof range!=='string'||!/^bytes=(?:\d+-\d*|-\d+)$/.test(range)||range.length>80))throw new MediaError('Plage invalide',416);
   const abort=new AbortController();
   const closed=()=>abort.abort();
   res.once('close',closed);
+  let monitor=null,checking=false;
+  if(direct){monitor=setInterval(async()=>{if(checking)return;checking=true;try{await check(entry.session);if(rooms.get(session.channel).mediaVersion!==entry.version||session.playback!==playback||!tickets.get(req.params.ticket))throw new Error('Flux remplacé');}catch{abort.abort();res.destroy();}finally{checking=false;}},5000);monitor.unref?.();}
   try {
     const deviceId=session.playback?.version===entry.version?session.playback.deviceId:undefined;
-    const r=await jellyfin.request(entry.url,{signal:abort.signal,deviceId,headers:req.headers.range?{Range:req.headers.range}:{}});
+    const r=await jellyfin.request(entry.url,{signal:abort.signal,deviceId,...(direct&&req.method==='HEAD'?{method:'HEAD'}:{}),headers:{...(range?{Range:range}:{}),'Accept-Encoding':'identity'}});
     const type=r.headers.get('content-type')||'application/octet-stream';
     res.set('Cache-Control','private, no-store');
     if(/\/Subtitles\/\d+\/0\/Stream\.vtt$/i.test(entry.url.pathname)) {
@@ -77,6 +83,18 @@ export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
       if(!/^WEBVTT(?:[ \t].*)?(?:\r?\n|$)/.test(vtt))throw new MediaError('Sous-titre indisponible');
       const cleaned=vtt.split(/\r?\n\r?\n/).filter(block=>!/^\s*(?:NOTE(?:[ \t]|\r?\n|$)|STYLE(?:\r?\n|$))/.test(block)).join('\n\n');
       return res.type('text/vtt').send(cleaned);
+    }
+    if(direct){
+      const allowed={'mp4':['video/mp4','application/mp4','application/octet-stream'],'webm':['video/webm','application/octet-stream'],'mkv':['video/x-matroska','video/matroska','application/octet-stream']};
+      const mime=type.split(';')[0].trim().toLowerCase();
+      if(!allowed[playback.extension]?.includes(mime)||r.status!==200&&r.status!==206){await r.body?.cancel();throw new MediaError('Réponse directe inattendue');}
+      if(range&&r.status!==206){await r.body?.cancel();throw new MediaError('Lecture directe : plages non supportées',502);}
+      res.status(r.status).type({'mp4':'video/mp4','webm':'video/webm','mkv':'video/x-matroska'}[playback.extension]);
+      for(const name of ['content-length','content-range','accept-ranges']){const value=r.headers.get(name);if(value&&!(name==='content-length'&&r.headers.has('content-encoding')))res.set(name,value);}
+      if(req.method==='HEAD'){await r.body?.cancel();return res.end();}
+      playback.directServed=true;
+      if(!r.body)return res.end();
+      return await pipeline(Readable.fromWeb(r.body),res);
     }
     if(entry.url.pathname.endsWith('.m3u8') || /mpegurl/i.test(type)) {
       const manifest=await r.text();
@@ -94,5 +112,5 @@ export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
     }
     if(!r.body) return res.end();
     await pipeline(Readable.fromWeb(r.body),res);
-  } finally {res.off('close',closed);}
+  } finally {if(monitor)clearInterval(monitor);res.off('close',closed);}
 }

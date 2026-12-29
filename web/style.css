@@ -34,3 +34,24 @@ body.cinema-expanded{overflow:hidden}.cinema-player.cinema-theater{position:fixe
 .debug-panel dt{color:#aab3c5}.debug-panel dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .debug-panel p{font-size:11px}
 @media(max-width:500px){.playback-state{flex-wrap:wrap;justify-content:flex-end}.debug-panel dl{grid-template-columns:1fr}.debug-panel dd{margin-bottom:5px}}
+
+/* Lightweight library navigation, no animations or artwork downloads during playback. */
+.catalog-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:15px 0 8px;padding:4px;background:#11151e;border:1px solid #303747;border-radius:8px}
+.catalog-tab{border:0;border-radius:5px;background:transparent;color:#aab3c5;padding:8px 10px;font-weight:650;font-size:13px}
+.catalog-tab.active{background:#353044;color:#eee8ff}
+.catalog-tab:hover{filter:none;background:#2c2d3b}
+.catalog-count{min-height:18px;margin:7px 0;font-size:12px}
+.series-navigation{margin:12px 0;display:grid;gap:8px}
+.series-navigation h3{margin:0;color:#eef1f7;font-size:18px;line-height:1.25;overflow-wrap:anywhere}
+.series-navigation label{font-size:12px;color:#aab3c5;font-weight:600}
+.series-navigation select{width:100%;border:1px solid #3b4454;border-radius:7px;background:#202635;color:#edf0fa;font:inherit;font-size:13px;padding:9px;min-width:0}
+.back-link{justify-self:start;padding:4px 0;color:var(--accent);border:0;background:transparent;font-size:12px;font-weight:600}
+.library-row{min-height:58px}
+.library-row .episode-number{font-variant-numeric:tabular-nums;font-size:12px;font-weight:700;width:auto;min-width:40px;padding:0 6px}
+.library-row.is-playing{border-color:#9c85f5;background:#2a263c}
+.library-row:disabled{opacity:.68}
+.library-row:hover{filter:none;background:#292d3b}
+.library-row .action{white-space:nowrap;flex-shrink:0}
+.catalog-empty{color:var(--muted);padding:10px 0;font-size:13px}
+.catalog-pagination{display:flex;justify-content:space-between;gap:8px;padding-top:12px}
+.catalog-pagination button{flex:1}

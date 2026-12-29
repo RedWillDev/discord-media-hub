@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.1.10 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.1.11 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.10` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.11` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -148,7 +148,7 @@ docker exec swag nginx -s reload
 5. Rejoins un vocal, ouvre le chat associé et lance `/cinema`. Sinon, sélectionne l'Activity Media Hub dans le lanceur d'Activités. Les autres personnes autorisées rejoignent l'Activity.
 6. Choisis un film ou un épisode : la séance démarre automatiquement dès que le lecteur de l’organisateur dispose des premières images. Les spectateurs rejoignent la lecture synchronisée sans bouton d’activation. Si Discord bloque la lecture avec le son, le lecteur essaie automatiquement en muet et propose « Activer le son ». Si même la lecture muette est bloquée, un clic reste nécessaire dans ce client. Le volume et ton choix de couper le son sont mémorisés localement. Le premier participant est l'organisateur et contrôle la sélection, la lecture et le déplacement. Si l'organisateur quitte le vocal, un autre participant peut prendre la main.
 
-Le backend sert les manifests et segments HLS via des références temporaires relatives au proxy de l’Activity ; aucune clé d'accès, aucun chemin de fichier ni URL originale Jellyfin n'est envoyé volontairement au navigateur. Les commentaires et métadonnées HLS superflus sont filtrés, ainsi que les références hors de la vidéo choisie. Le dashboard Discord ne publie pas de lien externe. L'Activity nécessite cependant une adresse HTTPS accessible par Discord : son domaine et les URL temporaires du proxy peuvent être découverts. Utilise un domaine dédié au Media Hub et une adresse Jellyfin interne si tu souhaites garder ton domaine Jellyfin privé. Ce mécanisme n'est pas un DRM et ne garantit pas qu'un spectateur autorisé ne pourra jamais examiner ou partager ses requêtes de lecture. Le contrôle vérifie que l'utilisateur reste dans le vocal autorisé. Limite de 200 sessions actives ; les sessions, files d'attente et séances sont en mémoire et réinitialisées lors du redémarrage du conteneur.
+Le backend sert le fichier original (Direct Play avec requêtes HTTP Range) ou les manifests et segments HLS via des références temporaires relatives au proxy de l’Activity ; aucune clé d'accès, aucun chemin de fichier ni URL originale Jellyfin n'est envoyé volontairement au navigateur. Les commentaires et métadonnées HLS superflus sont filtrés, ainsi que les références hors de la vidéo choisie. Le dashboard Discord ne publie pas de lien externe. L'Activity nécessite cependant une adresse HTTPS accessible par Discord : son domaine et les URL temporaires du proxy peuvent être découverts. Utilise un domaine dédié au Media Hub et une adresse Jellyfin interne si tu souhaites garder ton domaine Jellyfin privé. Ce mécanisme n'est pas un DRM et ne garantit pas qu'un spectateur autorisé ne pourra jamais examiner ou partager ses requêtes de lecture. Le contrôle vérifie que l'utilisateur reste dans le vocal autorisé. Limite de 200 sessions actives ; les sessions, files d'attente et séances sont en mémoire et réinitialisées lors du redémarrage du conteneur.
 
 ### Lecteur cinéma : audio, sous-titres et agrandissement
 
@@ -156,11 +156,15 @@ Le lecteur propose un mode agrandi (plein écran natif lorsque le client l'autor
 
 Les sous-titres texte sont convertis en WebVTT par Jellyfin et transmis via des références opaques, sans recharger la vidéo. Les pistes graphiques (PGS, VobSub…) sont proposées en incrustation, ce qui requiert un transcodage vidéo et peut augmenter la charge du serveur. Choisir une piste audio recharge le flux individuel ; la lecture se resynchronise sur l'organisateur. Les pistes dépendent du fichier et de la capacité de transcodage réelle de Jellyfin. Aucun domaine ou identifiant Jellyfin n'est ajouté au navigateur.
 
+### Bibliothèque Films et Séries
+
+Les films et séries ont des onglets et recherches distincts. Ouvre une série, choisis la saison, puis clique sur un épisode ; les résultats sont paginés. Les invités peuvent parcourir la bibliothèque, mais seul l'organisateur choisit la vidéo. Pas d'images lourdes ni d'animation dans la bibliothèque.
+
 ### Fluidité et diagnostic (Debug)
 
 Le bouton **Debug** affiche les codecs, la résolution source/sortie, le débit demandé, le traitement signalé par Jellyfin (remux, transcodage audio ou vidéo), les motifs, la vitesse d'encodage, le tampon disponible, les coupures, les images perdues, les segments HLS et les recalages. Le rapport est copiable sans URL, clé ni identifiant de session. Le serveur interroge uniquement l'identifiant de lecture propre au spectateur ; si Jellyfin ne fournit pas de rapport de transcodage, le statut reste « Non confirmé », et les causes possibles sont distinguées des motifs confirmés. L'accélération indiquée correspond au réglage Jellyfin, pas à une preuve d'utilisation effective du GPU. Les diagnostics Jellyfin ne sont demandés que lorsque le panneau est ouvert.
 
-Le lecteur privilégie la fluidité : aucun flou graphique ni superposition permanente sur la vidéo, un tampon HLS cible de 45 secondes et des recalages sans sauts répétés lorsque le tampon manque. Si la vitesse d'encodage est durablement inférieure au nombre d'images/s du fichier, vérifie le transcodage matériel, les sous-titres graphiques et la charge du serveur. Si le tampon est stable mais les images perdues augmentent, examine le décodage/affichage du client Discord. Si le tampon se vide, examine le débit réseau et l'encodage. La limite existante de 720p et JELLYFIN_MAX_BITRATE est conservée pour éviter une hausse imprévue de débit.
+Le lecteur privilégie la fluidité : aucun flou graphique ni superposition permanente sur la vidéo, un tampon HLS cible de 45 secondes et des recalages sans sauts répétés lorsque le tampon manque. Si la vitesse d'encodage est durablement inférieure au nombre d'images/s du fichier, vérifie le transcodage matériel, les sous-titres graphiques et la charge du serveur. Si le tampon est stable mais les images perdues augmentent, examine le décodage/affichage du client Discord. Si le tampon se vide, examine le débit réseau et l'encodage. La limite 720p est supprimée : le lecteur privilégie le fichier original si les codecs sont compatibles, sinon le remux HLS ou la conversion audio seule, avec repli H.264/AAC si nécessaire. Aucune mise à l'échelle n'est demandée ; une source 4K reste une source 4K. `JELLYFIN_MAX_BITRATE` s'applique désormais uniquement au réencodage vidéo, pas à une copie du flux original. Ce débit original peut être beaucoup plus élevé. Le décodage 4K dépend du client Discord, de la machine, du réseau et des capacités Jellyfin. Un fichier lu directement peut être récupéré par un spectateur autorisé : les références opaques ne constituent pas une protection DRM.
 
 ### Dépannage : « L’application ne répond plus » ou « Échec de l’interaction » après /cinema
 
@@ -171,9 +175,9 @@ Le lecteur privilégie la fluidité : aucun flou graphique ni superposition perm
 
 ## Débit et limites
 
-- Jellyfin sert un flux par spectateur. Avec 4 Mbit/s maximum vidéo par spectateur, 5 spectateurs peuvent représenter environ 21 Mbit/s de débit montant, hors overhead.
-- Le serveur Jellyfin doit disposer d'assez de capacité de transcodage. Le lecteur demande H.264/AAC et 720p au maximum.
-- L'Activity utilise HLS (HTTP) et une synchronisation par interrogation toutes les deux secondes, pas du WebRTC.
+- Jellyfin sert un flux par spectateur. En Direct Play ou remux, le débit original n'est pas limité par `JELLYFIN_MAX_BITRATE` ; par exemple, une source à 30 Mbit/s et cinq spectateurs peuvent nécessiter environ 150 Mbit/s de débit montant, hors overhead.
+- Le serveur Jellyfin ne réencode que si nécessaire. Le flux compatible de secours demande H.264/AAC à la résolution de la source.
+- L'Activity utilise HTTP (lecture directe ou HLS) et une synchronisation par interrogation toutes les deux secondes, pas du WebRTC.
 - Pas de SyncPlay natif, de favoris, de persistance inter-redémarrage ni de capture d'écran Discord.
 - Vérifie les conditions Discord et les droits des médias avant d'ouvrir l'accès à d'autres personnes.
 - Si le client Discord ne charge pas la vidéo ou bloque le flux, vérifie les URL mappings, les règles SWAG et les capacités du client. Ne désactive pas la sécurité du navigateur. Les politiques du proxy Discord peuvent évoluer.

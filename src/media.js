@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import {playbackPlan} from './native-playback.js';
 import {describeSource,sanitizeTranscoding} from './playback-diagnostics.js';
 
 export class MediaError extends Error {
@@ -133,7 +134,7 @@ export class Jellyfin {
   }
   async request(url, options={}) {
     const target=new URL(url),base=this.base('');
-    if(target.origin!==base.origin||!target.pathname.startsWith(base.pathname)||target.username||target.password||options.method&&options.method.toUpperCase()!=='GET')throw new MediaError('Requête média externe ou non autorisée.');
+    if(target.origin!==base.origin||!target.pathname.startsWith(base.pathname)||target.username||target.password||options.method&&options.method.toUpperCase()!=='GET'&&!(options.method.toUpperCase()==='HEAD'&&/\/Videos\/[a-zA-Z0-9_-]+\/stream$/i.test(target.pathname)&&target.searchParams.get('Static')==='true'))throw new MediaError('Requête média externe ou non autorisée.');
     // Only read requests to the configured Jellyfin host ever receive the token.
     await this.login();
     const {deviceId,...requestOptions}=options;
@@ -189,31 +190,31 @@ export class Jellyfin {
     return this.base('Videos/'+id+'/'+validateId(source.Id)+'/Subtitles/'+index+'/0/Stream.vtt');
   }
   async playback(id,options={}) {return (await this.preparePlayback(id,options)).url;}
-  async preparePlayback(id,{audioIndex=null,burnSubtitleIndex=null}={}) {
+  async preparePlayback(id,{audioIndex=null,burnSubtitleIndex=null,capabilities=null,strategy='auto'}={}) {
     id=validateId(id);
     const item=await this.getItem(id);
     this.item(item);
     const {source,streams}=mediaSource(item);
     if(audioIndex!==null&&(!trackIndex(audioIndex)||!streams.some(s=>s.Index===audioIndex&&s.Type==='Audio')))throw new MediaError('Piste audio indisponible',400);
     if(burnSubtitleIndex!==null&&(!trackIndex(burnSubtitleIndex)||!streams.some(s=>s.Index===burnSubtitleIndex&&s.Type==='Subtitle'&&!textSubtitle(s))))throw new MediaError('Sous-titre à incruster indisponible',400);
-    const url=this.base('Videos/'+id+'/master.m3u8');
-    url.search=new URLSearchParams({
-      UserId:this.uid, DeviceId:'discord-media-hub-'+randomBytes(12).toString('hex'), MediaSourceId:source.Id,
-      PlaySessionId:randomBytes(16).toString('hex'), VideoCodec:'h264', AudioCodec:'aac',
-      VideoBitrate:String(this.config.maxBitrate), AudioBitrate:'128000', MaxWidth:'1280',
-      MaxHeight:'720', SegmentContainer:'ts', MinSegments:'1', BreakOnNonKeyFrames:'false',
-      RequireAvc:'true', EnableAutoStreamCopy:'true', AllowVideoStreamCopy:'true', AllowAudioStreamCopy:'true',
-      TranscodingMaxAudioChannels:'2'
-    });
     const audio=audioIndex??source.DefaultAudioStreamIndex??streams.find(s=>s.Type==='Audio')?.Index;
-    if(trackIndex(audio))url.searchParams.set('AudioStreamIndex',String(audio));
-    if(burnSubtitleIndex!==null){
-      url.searchParams.set('SubtitleStreamIndex',String(burnSubtitleIndex));
-      url.searchParams.set('SubtitleMethod','Encode');
-      url.searchParams.set('AllowVideoStreamCopy','false');
-      url.searchParams.set('EnableAutoStreamCopy','false');
+    const plan=playbackPlan({source,streams,audioIndex:audio,burnSubtitles:burnSubtitleIndex!==null,capabilities,strategy,maxBitrate:this.config.maxBitrate});
+    const url=this.base('Videos/'+id+(plan.transport==='direct'?'/stream':'/master.m3u8'));
+    url.search=new URLSearchParams({UserId:this.uid,DeviceId:'discord-media-hub-'+randomBytes(12).toString('hex'),MediaSourceId:validateId(source.Id),PlaySessionId:randomBytes(16).toString('hex')});
+    if(plan.transport==='direct'){
+      url.searchParams.set('Static','true');url.searchParams.set('Container',plan.extension);
+    }else{
+      const options={VideoCodec:plan.videoCodec,AudioCodec:plan.audioCodec,SegmentContainer:plan.segmentContainer,MinSegments:'1',BreakOnNonKeyFrames:'false',RequireAvc:'false',EnableAutoStreamCopy:'true',AllowVideoStreamCopy:String(plan.copyVideo),AllowAudioStreamCopy:String(plan.copyAudio),EnableAdaptiveBitrateStreaming:'false'};
+      if(plan.maxBitrate!==null)options.VideoBitrate=String(plan.maxBitrate);
+      // Request the source dimensions when conversion is actually required. Never downscale to 720p.
+      const original=describeSource(source,streams,audio);
+      if(!plan.copyVideo&&original.width>0&&original.height>0){options.Width=String(original.width);options.Height=String(original.height);}
+      if(!plan.copyAudio){options.AudioBitrate='192000';options.TranscodingMaxAudioChannels='2';}
+      if(trackIndex(audio))options.AudioStreamIndex=String(audio);
+      if(burnSubtitleIndex!==null){options.SubtitleStreamIndex=String(burnSubtitleIndex);options.SubtitleMethod='Encode';options.AllowVideoStreamCopy='false';}
+      for(const [key,value] of Object.entries(options))url.searchParams.set(key,value);
     }
-    return {url,source:describeSource(source,streams,audio),requested:{maxBitrate:this.config.maxBitrate,maxWidth:1280,maxHeight:720,burnSubtitles:burnSubtitleIndex!==null}};
+    return {url,transport:plan.transport,extension:plan.extension,source:describeSource(source,streams,audio),requested:{maxBitrate:plan.maxBitrate,maxWidth:null,maxHeight:null,videoCodec:plan.videoCodec,audioCodec:plan.audioCodec,copyVideo:plan.copyVideo,copyAudio:plan.copyAudio,burnSubtitles:burnSubtitleIndex!==null}};
   }
   async transcodingInfo(deviceId){
     if(typeof deviceId!=='string'||!/^discord-media-hub-[a-f0-9]{24}$/.test(deviceId))return null;

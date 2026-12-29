@@ -5,6 +5,8 @@ import {Rooms} from './rooms.js';
 import {Tickets,serveHls} from './hls.js';
 import {validateId,MediaError} from './media.js';
 import {expectedReasons} from './playback-diagnostics.js';
+import {normalizeCapabilities,normalizeStrategy} from './native-playback.js';
+import {Library,libraryOffset} from './library.js';
 
 const SESSION_TTL=8*3600e3;
 const token=()=>randomBytes(32).toString('base64url');
@@ -13,7 +15,7 @@ function validQuery(q){return String(q||'').trim().slice(0,120);}
 function optionalTrack(value){if(value===undefined||value===null)return null;if(!Number.isSafeInteger(value)||value<0||value>65535)throw error('Piste invalide.',400);return value;}
 export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
   const app=express();app.disable('x-powered-by');
-  const rooms=new Rooms(),tickets=new Tickets(),sessions=new Map();
+  const rooms=new Rooms(),tickets=new Tickets(),sessions=new Map(),library=new Library(jellyfin);
   let totalAuth=0;
   app.use((req,res,next)=>{
     if(req.url.startsWith('/.proxy/'))req.url=req.url.slice(7);
@@ -62,6 +64,18 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
     if(!config.cinema)throw error('Module désactivé.',404);
     res.json(await jellyfin.search(validQuery(req.query.q)));
   });
+  app.get('/api/library',auth,async(req,res)=>{
+    if(!config.cinema)throw error('Module désactivé.',404);
+    res.json(await library.list(req.query.type,validQuery(req.query.q),libraryOffset(req.query.offset)));
+  });
+  app.get('/api/library/series/:series/seasons',auth,async(req,res)=>{
+    if(!config.cinema)throw error('Module désactivé.',404);
+    res.json(await library.seasons(req.params.series));
+  });
+  app.get('/api/library/series/:series/seasons/:season/episodes',auth,async(req,res)=>{
+    if(!config.cinema)throw error('Module désactivé.',404);
+    res.json(await library.episodes(req.params.series,req.params.season,libraryOffset(req.query.offset)));
+  });
   app.get('/api/room',auth,(req,res)=>{
     const s=req.session;
     rooms.claim(s.channel,s.user,host=>bot.present(host,s.channel));
@@ -95,22 +109,25 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
     const s=req.session,r=rooms.get(s.channel),version=r.mediaVersion;
     if(!r.item||version!==req.body?.mediaVersion)throw error('Vidéo modifiée.',409);
     const audioIndex=optionalTrack(req.body?.audioIndex),burnSubtitleIndex=optionalTrack(req.body?.burnSubtitleIndex);
-    const key=JSON.stringify([audioIndex,burnSubtitleIndex]);
+    const capabilities=normalizeCapabilities(req.body?.capabilities),strategy=normalizeStrategy(req.body?.strategy);
+    const key=JSON.stringify([audioIndex,burnSubtitleIndex,capabilities,strategy]);
     const sequence=s.streamSequence=(s.streamSequence||0)+1;
     if(s.playback?.version!==version||s.playback.key!==key||!tickets.get(s.playback.ticket)) {
-      const choice={audioIndex,burnSubtitleIndex};
+      const choice={audioIndex,burnSubtitleIndex,capabilities,strategy};
       const prepared=jellyfin.preparePlayback?await jellyfin.preparePlayback(r.item.id,choice):{url:await jellyfin.playback(r.item.id,choice),source:null,requested:null};
       const {url,source,requested}=prepared;
+      const transport=prepared.transport==='direct'?'direct':'hls',extension=transport==='direct'&&['mp4','webm','mkv'].includes(prepared.extension)?prepared.extension:'m3u8';
       if(rooms.get(s.channel).mediaVersion!==version||s.streamSequence!==sequence)throw error('Vidéo modifiée.',409);
       tickets.revokeSession(req.sessionId);
       const mediaToken=tickets.issue(req.sessionId,version,url);
-      s.playback={version,key,ticket:mediaToken,deviceId:url.searchParams.get('DeviceId'),source,requested,diagnosticCache:null,diagnosticPending:null};
+      s.playback={version,key,ticket:mediaToken,transport,extension,directServed:false,deviceId:url.searchParams.get('DeviceId'),source,requested,diagnosticCache:null,diagnosticPending:null};
     }
-    res.json({url:'./media/'+s.playback.ticket+'.m3u8'});
+    res.json({url:'./media/'+s.playback.ticket+'.'+s.playback.extension,transport:s.playback.transport});
   });
   app.get('/api/room/diagnostics',auth,async(req,res)=>{
     const s=req.session,r=rooms.get(s.channel),p=s.playback;
     if(!p||r.mediaVersion!==req.query.mediaVersion||p.version!==r.mediaVersion||!tickets.get(p.ticket))throw error('Vidéo modifiée.',409);
+    if(p.transport==='direct')return res.json({source:p.source,requested:p.requested,actual:p.directServed&&p.source?{...p.source,mode:'direct-play',fps:null,reasons:[]}:null,expectedReasons:[],transport:'Direct'});
     if(!p.diagnosticCache||Date.now()-p.diagnosticCache.time>5000){
       if(!p.diagnosticPending)p.diagnosticPending=(async()=>{
         const actual=jellyfin.transcodingInfo?await jellyfin.transcodingInfo(p.deviceId):null;
@@ -132,7 +149,7 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
     res.json({url:'./media/'+ticket+'.vtt'});
   });
   app.get('/api/media/:ticket',async(req,res)=>{
-    req.params.ticket=req.params.ticket.replace(/\.(?:m3u8|vtt)$/,'');
+    req.params.ticket=req.params.ticket.replace(/\.(?:m3u8|vtt|mp4|webm|mkv)$/,'');
     await serveHls(req,res,{tickets,jellyfin,check,rooms});
   });
   app.get('/api/music/search',auth,async(req,res)=>{

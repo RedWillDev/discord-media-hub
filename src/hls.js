@@ -1,0 +1,76 @@
+import {randomBytes} from 'node:crypto';
+import {Readable} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+import {MediaError} from './media.js';
+
+export function rewriteManifest(text, base, issue) {
+  const origin=base.origin;
+  const resolve=(name)=>{
+    const target=new URL(name,base);
+    if(target.origin!==origin || target.username || target.password) throw new MediaError('Référence HLS externe refusée');
+    const marker=base.pathname.toLowerCase().indexOf('/videos/');
+    const prefix=marker>=0?base.pathname.slice(0,marker+8).toLowerCase():'/videos/';
+    const item=base.pathname.slice(prefix.length).split('/')[0].toLowerCase();
+    if(!target.pathname.toLowerCase().startsWith(prefix+item+'/')) throw new MediaError('Chemin HLS inattendu');
+    for(const key of [...target.searchParams.keys()]) if(['api_key','apikey','token','x-emby-token'].includes(key.toLowerCase())) target.searchParams.delete(key);
+    return issue(target);
+  };
+  return text.split(/\r?\n/).map(line=>{
+    if(!line.trim()) return line;
+    if(line.startsWith('#')) return line.replace(/URI="([^"]+)"/g,(_,uri)=>'URI="'+resolve(uri)+'"');
+    return resolve(line.trim());
+  }).join('\n');
+}
+export class Tickets {
+  constructor({clock=Date.now,max=60000,ttl=6*3600e3}={}) {
+    this.clock=clock;this.max=max;this.ttl=ttl;this.data=new Map();this.lookup=new Map();
+  }
+  issue(session,version,url) {
+    const key=[session,version,url.href].join('|');
+    const previous=this.lookup.get(key);
+    if(previous && this.get(previous)) return previous;
+    if(this.data.size>=this.max) this.sweep();
+    if(this.data.size>=this.max) throw new MediaError('Trop de flux actifs',503);
+    const ticket=randomBytes(24).toString('base64url');
+    this.data.set(ticket,{session,version,url,key,expires:this.clock()+this.ttl});
+    this.lookup.set(key,ticket);return ticket;
+  }
+  get(ticket) {
+    const entry=this.data.get(ticket);
+    if(entry && entry.expires>this.clock()) return entry;
+    if(entry) this.remove(ticket,entry);
+    return null;
+  }
+  remove(ticket,entry) {this.data.delete(ticket);if(this.lookup.get(entry.key)===ticket)this.lookup.delete(entry.key);}
+  sweep(){for(const [ticket,entry] of this.data)if(entry.expires<=this.clock())this.remove(ticket,entry);}
+  revokeSession(session){for(const [ticket,entry] of this.data)if(entry.session===session)this.remove(ticket,entry);}
+}
+export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
+  const entry=tickets.get(req.params.ticket);
+  if(!entry) throw new MediaError('Flux expiré',404);
+  const session=await check(entry.session);
+  if(rooms.get(session.channel).mediaVersion!==entry.version) throw new MediaError('Flux remplacé',410);
+  const abort=new AbortController();
+  const closed=()=>abort.abort();
+  res.once('close',closed);
+  try {
+    const r=await jellyfin.request(entry.url,{signal:abort.signal,headers:req.headers.range?{Range:req.headers.range}:{}});
+    const type=r.headers.get('content-type')||'application/octet-stream';
+    res.set('Cache-Control','private, no-store');
+    if(entry.url.pathname.endsWith('.m3u8') || /mpegurl/i.test(type)) {
+      const manifest=await r.text();
+      const rewritten=rewriteManifest(manifest,entry.url,url=>{
+        const ticket=tickets.issue(entry.session,entry.version,url);
+        return './'+ticket+(url.pathname.endsWith('.m3u8')?'.m3u8':'');
+      });
+      return res.type('application/vnd.apple.mpegurl').send(rewritten);
+    }
+    res.status(r.status).set('Content-Type',type);
+    for(const name of ['content-length','content-range','accept-ranges']) {
+      if(name==='content-length' && r.headers.has('content-encoding'))continue;
+      const value=r.headers.get(name);if(value)res.set(name,value);
+    }
+    if(!r.body) return res.end();
+    await pipeline(Readable.fromWeb(r.body),res);
+  } finally {res.off('close',closed);}
+}

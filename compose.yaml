@@ -1,0 +1,21 @@
+services:
+  discord-media-hub:
+    build: .
+    container_name: discord-media-hub
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "3000"
+    expose:
+      - "3000"
+    networks:
+      - media
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+networks:
+  media:
+    external: true
+    name: ${MEDIA_NETWORK:-swag}

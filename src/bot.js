@@ -1,0 +1,159 @@
+import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,PermissionsBitField,Events,ChannelType} from 'discord.js';
+import {joinVoiceChannel,createAudioPlayer,createAudioResource,AudioPlayerStatus,VoiceConnectionStatus,entersState,StreamType} from '@discordjs/voice';
+import {spawn} from 'node:child_process';
+import {Readable} from 'node:stream';
+
+function fail(message,status=400) {return Object.assign(new Error(message),{status});}
+function command(name,description,option) {
+  const cmd=new SlashCommandBuilder().setName(name).setDescription(description);
+  if(option)cmd.addStringOption(o=>o.setName('recherche').setDescription(option).setRequired(true).setMaxLength(120));
+  return cmd.toJSON();
+}
+export class Bot {
+  constructor(config,navidrome) {
+    this.config=config;this.nav=navidrome;
+    this.client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildVoiceStates]});
+    this.music=null;
+    this.client.on(Events.InteractionCreate,i=>this.interaction(i));
+    this.client.on(Events.VoiceStateUpdate,(oldState,newState)=>{
+      const m=this.music;
+      if(!m || oldState.guild.id!==this.config.guildId) return;
+      if(newState.id===this.client.user?.id && newState.channelId!==m.channel) this.stop();
+      else if(oldState.channelId===m.channel && oldState.channel?.members.filter(x=>!x.user.bot).size===0) this.stop();
+    });
+    this.client.on(Events.Error,()=>console.error('Erreur Gateway Discord.'));
+  }
+  async start() {
+    await new Promise((resolve,reject)=>{
+      this.client.once(Events.ClientReady,resolve);
+      this.client.login(this.config.token).catch(reject);
+    });
+    if(this.client.user.id!==this.config.clientId) throw new Error('DISCORD_CLIENT_ID ne correspond pas au bot.');
+    const guild=await this.client.guilds.fetch(this.config.guildId);
+    const cmds=[];
+    if(this.config.cinema) cmds.push(command('cinema','Ouvrir Media Hub dans ce salon vocal'));
+    if(this.config.music) cmds.push(command('play','Ajouter un morceau Navidrome','Titre ou artiste'),command('album','Ajouter un album','Nom de l’album'),command('playlist','Ajouter une playlist','Nom de la playlist'),command('radio','Ajouter des titres aléatoires'),command('queue','Afficher la file musicale'),command('pause','Mettre en pause'),command('resume','Reprendre'),command('skip','Passer au morceau suivant'),command('stop','Arrêter et quitter le vocal'));
+    await guild.commands.set(cmds);
+    console.log('Bot connecté ; commandes enregistrées.');
+  }
+  async authorized(user,channel) {
+    const guild=this.client.guilds.cache.get(this.config.guildId);
+    if(!guild || !channel || guild.voiceStates.cache.get(user)?.channelId!==channel) throw fail('Rejoins le salon vocal du serveur configuré.',403);
+    const voice=guild.channels.cache.get(channel);
+    if(voice?.type!==ChannelType.GuildVoice) throw fail('Utilise un salon vocal classique.',403);
+    if(this.config.roleId) {
+      const member=await guild.members.fetch({user,force:true});
+      if(!member.roles.cache.has(this.config.roleId)) throw fail('Rôle Discord requis.',403);
+    }
+    return voice;
+  }
+  present(user,channel) {
+    return this.client.guilds.cache.get(this.config.guildId)?.voiceStates.cache.get(user)?.channelId===channel;
+  }
+  voiceChannel(user) {
+    return this.client.guilds.cache.get(this.config.guildId)?.voiceStates.cache.get(user)?.channelId;
+  }
+  snapshot(channel) {
+    const m=this.music;
+    if(!m||m.channel!==channel)return {current:null,queue:[],status:'idle'};
+    return {current:m.current,queue:m.queue.slice(0,30),status:m.player.state.status};
+  }
+  async enqueue(user,channel,tracks) {
+    const voice=await this.authorized(user,channel);
+    if(!tracks.length)throw fail('Aucun résultat.');
+    if(tracks.length>100) tracks=tracks.slice(0,100);
+    if(this.music && this.music.channel!==channel)throw fail('Le bot est déjà utilisé dans un autre salon.');
+    if(!this.music) {
+      const perms=voice.permissionsFor(voice.guild.members.me);
+      if(!perms?.has([PermissionsBitField.Flags.Connect,PermissionsBitField.Flags.Speak]))throw fail('Le bot a besoin des permissions Connexion et Parler.',403);
+      const connection=joinVoiceChannel({channelId:channel,guildId:voice.guild.id,adapterCreator:voice.guild.voiceAdapterCreator,selfDeaf:true,selfMute:false});
+      const player=createAudioPlayer();
+      const m={channel,connection,player,queue:[],current:null,job:null,busy:false,closed:false};
+      this.music=m;
+      connection.subscribe(player);
+      player.on(AudioPlayerStatus.Idle,()=>{if(m.current){this.cleanupJob(m);m.current=null;}void this.advance(m);});
+      player.on('error',()=>{console.warn('Erreur de lecture audio.');this.cleanupJob(m);m.current=null;void this.advance(m);});
+      connection.on('error',()=>{if(this.music===m)this.stop();});
+      connection.on(VoiceConnectionStatus.Disconnected,()=>{if(this.music===m)this.stop();});
+      try {await entersState(connection,VoiceConnectionStatus.Ready,20000);}
+      catch {if(this.music===m)this.stop();throw fail('Impossible de rejoindre le vocal (vérifie permissions et réseau).',502);}
+    }
+    const m=this.music;
+    if(!m || m.channel!==channel)throw fail('Connexion vocale interrompue.');
+    if(m.queue.length+tracks.length>200)throw fail('File pleine (200 titres maximum).');
+    m.queue.push(...tracks);
+    void this.advance(m);
+    return tracks.length;
+  }
+  cleanupJob(m) {
+    if(!m.job)return;
+    const job=m.job;m.job=null;job.abort.abort();job.ffmpeg?.kill('SIGKILL');job.input?.destroy();
+  }
+  async advance(m) {
+    if(this.music!==m||m.closed||m.busy||m.current||!m.queue.length)return;
+    m.busy=true;
+    const track=m.queue.shift();m.current=track;
+    const abort=new AbortController();const job={abort};m.job=job;
+    try {
+      const timeout=setTimeout(()=>abort.abort(),20000);
+      let started;
+      try { started=await this.nav.stream(track.id,abort.signal); } finally { clearTimeout(timeout); }
+      if(m.closed||m.job!==job){await started.body?.cancel();return;}
+      if(!started.body)throw new Error('Flux vide');
+      const ffmpeg=spawn('ffmpeg',['-hide_banner','-loglevel','error','-i','pipe:0','-vn','-ac','2','-ar','48000','-c:a','libopus','-b:a','96k','-f','ogg','pipe:1'],{stdio:['pipe','pipe','ignore']});
+      job.ffmpeg=ffmpeg;
+      const input=Readable.fromWeb(started.body);job.input=input;
+      const error=()=>{if(m.job!==job)return;this.cleanupJob(m);m.current=null;m.player.stop(true);};
+      ffmpeg.on('error',error);input.on('error',error);ffmpeg.stdin.on('error',()=>{});
+      ffmpeg.on('exit',code=>{if(code && m.job===job)error();});
+      input.pipe(ffmpeg.stdin);
+      m.player.play(createAudioResource(ffmpeg.stdout,{inputType:StreamType.OggOpus}));
+    } catch {if(m.job===job){this.cleanupJob(m);m.current=null;console.warn('Morceau indisponible.');}}
+    finally {m.busy=false;if(!m.current)void this.advance(m);}
+  }
+  stop() {
+    const m=this.music;if(!m)return;
+    this.music=null;m.closed=true;this.cleanupJob(m);m.current=null;m.queue=[];
+    m.player.stop(true);
+    if(m.connection.state.status!==VoiceConnectionStatus.Destroyed)m.connection.destroy();
+  }
+  async control(user,channel,action) {
+    await this.authorized(user,channel);
+    const m=this.music;
+    if(!m || m.channel!==channel)throw fail('Le bot ne joue pas dans ton salon.');
+    if(action==='stop')this.stop();
+    else if(action==='pause')m.player.pause();
+    else if(action==='resume')m.player.unpause();
+    else if(action==='skip'){this.cleanupJob(m);m.current=null;m.player.stop(true);void this.advance(m);}
+    else throw fail('Action inconnue.');
+  }
+  async interaction(i) {
+    if(!i.isChatInputCommand()||i.guildId!==this.config.guildId)return;
+    try {
+      const channel=this.voiceChannel(i.user.id);
+      if(i.commandName==='cinema') {
+        await this.authorized(i.user.id,channel);
+        if(i.channelId!==channel)throw fail('Lance /cinema dans le chat du salon vocal (ou via le lanceur d’Activités).');
+        return await i.launchActivity();
+      }
+      if(!this.config.music)return;
+      await i.deferReply({flags:MessageFlags.Ephemeral});
+      await this.authorized(i.user.id,channel);
+      const query=i.options.getString('recherche')||'';
+      if(['play','album','playlist','radio'].includes(i.commandName)) {
+        const tracks=i.commandName==='play'?(await this.nav.search(query)).slice(0,1):i.commandName==='album'?await this.nav.album(query):i.commandName==='playlist'?await this.nav.playlist(query):await this.nav.random();
+        const n=await this.enqueue(i.user.id,channel,tracks);
+        await i.editReply({content:n+' titre(s) ajouté(s).',allowedMentions:{parse:[]}});
+      } else if (i.commandName==='queue') {
+        const state=this.snapshot(channel);
+        const text=[state.current?'En cours : '+state.current.title+' — '+state.current.artist:'Aucune lecture.',...state.queue.slice(0,15).map((t,index)=>(index+1)+'. '+t.title+' — '+t.artist)].join('\n').slice(0,1850);
+        await i.editReply({content:text,allowedMentions:{parse:[]}});
+      } else {
+        await this.control(i.user.id,channel,i.commandName);await i.editReply('Commande effectuée.');
+      }
+    } catch(e) {
+      const content=e.status&&e.status<500?e.message:'Erreur de service. Vérifie les journaux du conteneur.';
+      try {if(i.deferred||i.replied)await i.editReply(content);else await i.reply({content,flags:MessageFlags.Ephemeral});}catch{}
+    }
+  }
+}

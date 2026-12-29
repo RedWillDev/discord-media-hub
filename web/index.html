@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>Media Hub</title>
+  <meta name="description" content="Cinéma partagé et musique en vocal">
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="brand"><div class="brand-icon" aria-hidden="true">▶</div><div><h1>Media Hub</h1><p>Votre espace multimédia</p></div></div>
+      <div id="status" class="status">Connexion…</div>
+    </header>
+    <div id="error" class="error" role="alert" hidden></div>
+    <div id="loading" class="landing"><span class="spinner"></span><h2>Connexion à Discord</h2><p>Autorise l’application pour rejoindre ton salon.</p></div>
+    <main id="app" hidden>
+      <nav class="tabs" aria-label="Modules">
+        <button id="tabCinema" class="tab active" aria-pressed="true">Cinéma</button>
+        <button id="tabMusic" class="tab" aria-pressed="false">Musique</button>
+      </nav>
+      <section id="cinema">
+        <div class="cinema-grid">
+          <div class="player-panel">
+            <div class="screen" id="screen">
+              <video id="video" playsinline preload="metadata"></video>
+              <div id="emptyVideo" class="screen-empty"><div class="play-icon">▶</div><strong>La salle est prête.</strong><span>Choisis un film pour lancer la séance.</span></div>
+            </div>
+            <div class="player-info"><div><p class="eyebrow">SÉANCE PARTAGÉE</p><h2 id="nowTitle">Aucune vidéo</h2><p id="hostLabel" class="muted">En attente de l'organisateur</p></div><div class="live-dot" id="playStatus">En attente</div></div>
+            <div class="controls">
+              <button id="toggleVideo" class="primary" disabled>Lecture</button>
+              <input id="seek" type="range" min="0" max="1" value="0" step="1" aria-label="Position vidéo" disabled>
+              <span id="time" class="mono">0:00 / 0:00</span>
+              <label class="volume">Volume <input id="volume" type="range" min="0" max="1" value="1" step=".05" aria-label="Volume"></label>
+              <button id="fullscreen" class="secondary" disabled>Plein écran</button>
+            </div>
+          </div>
+          <div class="catalog">
+            <div class="section-title"><h2>Bibliothèque</h2><span class="service"><i></i> Jellyfin</span></div>
+            <form id="movieForm" class="search"><input id="movieQuery" type="search" placeholder="Films, séries…" aria-label="Rechercher une vidéo"><button class="secondary" type="submit">Rechercher</button></form>
+            <div id="movies" class="results" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+      <section id="music" hidden>
+        <div class="music-grid">
+          <div class="catalog">
+            <div class="section-title"><h2>Bibliothèque audio</h2><span class="service"><i></i> Navidrome</span></div>
+            <form id="songForm" class="search"><input id="songQuery" type="search" placeholder="Titre, artiste…" aria-label="Rechercher un morceau"><button class="secondary" type="submit">Rechercher</button></form>
+            <div id="songs" class="results" aria-live="polite"><p class="muted">Recherche un titre à ajouter au vocal.</p></div>
+          </div>
+          <div class="player-panel music-player">
+            <p class="eyebrow">DANS TON SALON VOCAL</p>
+            <div class="album-art" aria-hidden="true"><div class="disc"><div></div></div></div>
+            <h2 id="currentSong">Silence pour l’instant</h2><p id="currentArtist" class="muted">Ajoute un morceau depuis la bibliothèque.</p>
+            <div class="music-controls"><button class="secondary" data-music="pause">Pause</button><button class="primary" data-music="resume">Reprendre</button><button class="secondary" data-music="skip">Suivant</button><button class="secondary" data-music="stop">Stop</button></div>
+            <div class="queue-head"><h3>File d’attente</h3><span id="queueCount">0</span></div><ol id="queue"></ol>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer><span>Serveur privé</span><span id="footerNote">Les flux sont fournis par votre serveur.</span></footer>
+  </div>
+  <script type="module" src="/main.js"></script>
+</body>
+</html>

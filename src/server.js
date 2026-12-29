@@ -1,0 +1,123 @@
+import express from 'express';
+import {randomBytes} from 'node:crypto';
+import {resolve} from 'node:path';
+import {Rooms} from './rooms.js';
+import {Tickets,serveHls} from './hls.js';
+import {validateId,MediaError} from './media.js';
+
+const SESSION_TTL=8*3600e3;
+const token=()=>randomBytes(32).toString('base64url');
+function error(message,status=400){return Object.assign(new Error(message),{status});}
+function validQuery(q){return String(q||'').trim().slice(0,120);}
+export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
+  const app=express();app.disable('x-powered-by');
+  const rooms=new Rooms(),tickets=new Tickets(),sessions=new Map();
+  let totalAuth=0;
+  app.use((req,res,next)=>{
+    if(req.url.startsWith('/.proxy/'))req.url=req.url.slice(7);
+    res.set('X-Content-Type-Options','nosniff');
+    res.set('Referrer-Policy','no-referrer');
+    next();
+  });
+  app.use(express.json({limit:'16kb'}));
+  async function check(id) {
+    const s=sessions.get(id);
+    if(!s||s.expires<=Date.now()){if(s){sessions.delete(id);tickets.revokeSession(id);}throw error('Session expirée : relance l’Activity.',401);}
+    if(!bot.present(s.user,s.channel))throw error('Tu dois rester dans le salon vocal.',403);
+    if(config.roleId && Date.now()-s.checkedAt>30000){await bot.authorized(s.user,s.channel);s.checkedAt=Date.now();}
+    return s;
+  }
+  async function auth(req,res,next) {
+    const id=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1];
+    if(!id)throw error('Authentification requise.',401);
+    req.session=await check(id);req.sessionId=id;next();
+  }
+  app.get('/healthz',(_,res)=>res.json({ok:true,discord:bot.client.isReady()}));
+  app.get('/api/config',(_,res)=>res.set('Cache-Control','no-store').json({clientId:config.clientId,cinema:config.cinema,music:config.music}));
+  app.post('/api/token',async(req,res)=>{
+    if(!config.cinema)throw error('Activity désactivée.',404);
+    if(totalAuth>=15||sessions.size>=200)throw error('Trop de connexions.',429);
+    const {code,channelId,guildId}=req.body||{};
+    if(typeof code!=='string'||code.length>500||!/^\d{17,20}$/.test(channelId||'')||guildId!==config.guildId)throw error('Ouvre l’Activity depuis le serveur vocal autorisé.',403);
+    totalAuth++;
+    try {
+      const exchange=await fetcher('https://discord.com/api/v10/oauth2/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:config.clientId,client_secret:config.secret,grant_type:'authorization_code',code}),signal:AbortSignal.timeout(12000),redirect:'error'});
+      if(!exchange.ok)throw error('Autorisation Discord refusée. Relance l’Activity.',401);
+      const data=await exchange.json();
+      const who=await fetcher('https://discord.com/api/v10/users/@me',{headers:{Authorization:'Bearer '+data.access_token},signal:AbortSignal.timeout(12000),redirect:'error'});
+      if(!who.ok)throw error('Identité Discord introuvable.',401);
+      const user=await who.json();
+      await bot.authorized(user.id,channelId);
+      const id=token();
+      sessions.set(id,{user:user.id,channel:channelId,expires:Date.now()+SESSION_TTL,checkedAt:Date.now(),playback:null});
+      rooms.claim(channelId,user.id,host=>bot.present(host,channelId));
+      res.set('Cache-Control','no-store').json({access_token:data.access_token,session:id});
+    } finally {totalAuth--;}
+  });
+  app.use('/api',(_,res,next)=>{res.set('Cache-Control','private, no-store');next();});
+  app.get('/api/movies',auth,async(req,res)=>{
+    if(!config.cinema)throw error('Module désactivé.',404);
+    res.json(await jellyfin.search(validQuery(req.query.q)));
+  });
+  app.get('/api/room',auth,(req,res)=>{
+    const s=req.session;
+    rooms.claim(s.channel,s.user,host=>bot.present(host,s.channel));
+    res.json(rooms.snapshot(s.channel,s.user));
+  });
+  app.post('/api/room/select',auth,async(req,res)=>{
+    const s=req.session;
+    rooms.assertHost(s.channel,s.user);
+    const item=jellyfin.item(await jellyfin.getItem(validateId(req.body?.id)));
+    rooms.select(s.channel,s.user,item);
+    res.json(rooms.snapshot(s.channel,s.user));
+  });
+  app.post('/api/room/control',auth,(req,res)=>{
+    const s=req.session;
+    rooms.control(s.channel,s.user,req.body?.action,req.body?.position);
+    res.json(rooms.snapshot(s.channel,s.user));
+  });
+  app.post('/api/room/stream',auth,async(req,res)=>{
+    const s=req.session,r=rooms.get(s.channel);
+    if(!r.item||r.mediaVersion!==req.body?.mediaVersion)throw error('Vidéo modifiée.',409);
+    if(s.playback?.version!==r.mediaVersion) {
+      tickets.revokeSession(req.sessionId);
+      const url=await jellyfin.playback(r.item.id);
+      if(rooms.get(s.channel).mediaVersion!==req.body.mediaVersion)throw error('Vidéo modifiée.',409);
+      const mediaToken=tickets.issue(req.sessionId,r.mediaVersion,url);
+      s.playback={version:r.mediaVersion,ticket:mediaToken};
+    }
+    res.json({url:'./media/'+s.playback.ticket+'.m3u8'});
+  });
+  app.get('/api/media/:ticket',async(req,res)=>{
+    req.params.ticket=req.params.ticket.replace(/\.m3u8$/,'');
+    await serveHls(req,res,{tickets,jellyfin,check,rooms});
+  });
+  app.get('/api/music/search',auth,async(req,res)=>{
+    if(!config.music)throw error('Module musique désactivé.',404);
+    const query=validQuery(req.query.q);res.json(query?await navidrome.search(query):[]);
+  });
+  app.get('/api/music/state',auth,(req,res)=>res.json(bot.snapshot(req.session.channel)));
+  app.post('/api/music/add',auth,async(req,res)=>{
+    if(!config.music)throw error('Module musique désactivé.',404);
+    const track=await navidrome.song(validateId(req.body?.id));
+    await bot.enqueue(req.session.user,req.session.channel,[track]);res.json({ok:true});
+  });
+  app.post('/api/music/control',auth,async(req,res)=>{
+    if(!config.music)throw error('Module musique désactivé.',404);
+    await bot.control(req.session.user,req.session.channel,req.body?.action);res.json({ok:true});
+  });
+  app.post('/api/logout',auth,(req,res)=>{sessions.delete(req.sessionId);tickets.revokeSession(req.sessionId);res.json({ok:true});});
+  app.use('/api',(_req,res)=>res.status(404).json({error:'Route inconnue.'}));
+  app.use(express.static(resolve('dist'),{index:'index.html',maxAge:0}));
+  app.use((err,req,res,next)=>{
+    if(res.headersSent)return next(err);
+    const status=Number(err.status)||500;
+    if(status>=500)console.warn('Erreur de service HTTP',status);
+    res.status(status>=400&&status<=599?status:500).json({error:err.status?err.message:'Service indisponible.'});
+  });
+  const timer=setInterval(()=>{
+    for(const [id,s] of sessions)if(s.expires<=Date.now()||!bot.present(s.user,s.channel)){sessions.delete(id);tickets.revokeSession(id);}
+    tickets.sweep();
+  },60000);timer.unref();
+  return {app,rooms,tickets,close:()=>clearInterval(timer)};
+}

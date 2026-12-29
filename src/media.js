@@ -1,0 +1,126 @@
+import { createHash, randomBytes } from 'node:crypto';
+
+export class MediaError extends Error {
+  constructor(message, status = 502) { super(message); this.status = status; }
+}
+const safeId = /^[a-zA-Z0-9_-]{1,64}$/;
+export function validateId(id) {
+  if (typeof id !== 'string' || !safeId.test(id)) throw new MediaError('Identifiant invalide', 400);
+  return id;
+}
+export async function fetchChecked(url, options = {}, fetcher = fetch) {
+  const response = await fetcher(url, {redirect:'error', signal:AbortSignal.timeout(20000), ...options});
+  if (!response.ok) throw new MediaError('Le serveur média a refusé la requête');
+  return response;
+}
+export class Navidrome {
+  constructor(config, fetcher = fetch) {
+    this.config = config; this.fetcher = fetcher;
+    if (!config.apiKey && (!config.username || !config.password)) throw new Error('Configure NAVIDROME_API_KEY ou NAVIDROME_USER/NAVIDROME_PASSWORD');
+  }
+  endpoint(name, params = {}) {
+    const {url,apiKey,username,password} = this.config;
+    const target = new URL(url + '/rest/' + name);
+    const auth = apiKey ? {apiKey} : (() => {
+      const s = randomBytes(12).toString('hex');
+      return {u:username,s,t:createHash('md5').update(password+s).digest('hex')};
+    })();
+    target.search = new URLSearchParams({v:'1.16.1',c:'discord-media-hub',f:'json',...auth,...params});
+    return target;
+  }
+  async json(name, params) {
+    const r = await fetchChecked(this.endpoint(name,params),{},this.fetcher);
+    const data = (await r.json())['subsonic-response'];
+    if (data?.status !== 'ok') throw new MediaError('Navidrome : requête refusée');
+    return data;
+  }
+  async search(query) {
+    const data = await this.json('search3',{query,songCount:'20',artistCount:'0',albumCount:'0'});
+    return (data.searchResult3?.song || []).map(this.track);
+  }
+  track(s) {
+    return {id:validateId(s.id), title:String(s.title||'Sans titre'), artist:String(s.artist||''), album:String(s.album||''), duration:Number(s.duration||0)};
+  }
+  async album(query) {
+    const data=await this.json('search3',{query,songCount:'0',artistCount:'0',albumCount:'1'});
+    const item=data.searchResult3?.album?.[0];
+    if(!item) return [];
+    return ((await this.json('getAlbum',{id:item.id})).album?.song || []).map(this.track);
+  }
+  async playlist(query) {
+    const data=await this.json('getPlaylists');
+    const item=data.playlists?.playlist?.find(p=>p.name.toLowerCase().includes(query.toLowerCase()));
+    if(!item) return [];
+    return ((await this.json('getPlaylist',{id:item.id})).playlist?.entry || []).map(this.track);
+  }
+  async random() {
+    return ((await this.json('getRandomSongs',{size:'15'})).randomSongs?.song || []).map(this.track);
+  }
+  async song(id) {
+    return this.track((await this.json('getSong',{id:validateId(id)})).song);
+  }
+  async stream(id, signal) {
+    return fetchChecked(this.endpoint('stream',{id:validateId(id),format:'raw'}),{signal},this.fetcher);
+  }
+}
+export class Jellyfin {
+  constructor(config, fetcher = fetch) {
+    this.config=config; this.fetcher=fetcher; this.token=null; this.uid=null; this.loginPromise=null;
+  }
+  base(path) { return new URL(this.config.url + '/' + path.replace(/^\//,'')); }
+  authorization(token) {
+    return 'MediaBrowser Client="Discord Media Hub", Device="Server", DeviceId="discord-media-hub", Version="0.1.0"' + (token ? ', Token="'+token+'"' : '');
+  }
+  async login() {
+    if(this.token) return;
+    if(!this.loginPromise) this.loginPromise=(async()=>{
+      const r=await fetchChecked(this.base('Users/AuthenticateByName'),{method:'POST',headers:{Authorization:this.authorization(),'Content-Type':'application/json'},body:JSON.stringify({Username:this.config.username,Pw:this.config.password})},this.fetcher);
+      const data=await r.json();
+      if(!data.AccessToken || !data.User?.Id) throw new MediaError('Authentification Jellyfin impossible');
+      this.token=data.AccessToken; this.uid=data.User.Id;
+    })().finally(()=>{this.loginPromise=null;});
+    return this.loginPromise;
+  }
+  async request(url, options={}) {
+    await this.login();
+    const send=()=>this.fetcher(url,{redirect:'error',signal:AbortSignal.timeout(30000),...options,headers:{...options.headers,Authorization:this.authorization(this.token),'X-Emby-Token':this.token}});
+    let r=await send();
+    if(r.status===401) {
+      await r.body?.cancel(); this.token=null; await this.login(); r=await send();
+    }
+    if(!r.ok) {await r.body?.cancel(); throw new MediaError('Jellyfin : requête refusée ('+r.status+')',r.status===404?404:502);}
+    return r;
+  }
+  async search(query) {
+    await this.login();
+    const url=this.base('Items');
+    url.search=new URLSearchParams({UserId:this.uid,Recursive:'true',IncludeItemTypes:'Movie,Episode',SearchTerm:query||'',Limit:'40',SortBy:query?'SortName':'DateCreated',SortOrder:query?'Ascending':'Descending',Fields:'Overview,ProductionYear,RunTimeTicks'});
+    const data=await (await this.request(url)).json();
+    return (data.Items||[]).map(this.item);
+  }
+  item(item) {
+    if(!item || !['Movie','Episode'].includes(item.Type)) throw new MediaError('Vidéo indisponible',404);
+    return {id:validateId(item.Id),title:item.Type==='Episode'?[item.SeriesName,item.Name].filter(Boolean).join(' — '):item.Name,year:item.ProductionYear||null,description:item.Overview||'',duration:(item.RunTimeTicks||0)/1e7};
+  }
+  async getItem(id) {
+    await this.login();
+    return (await this.request(this.base('Users/'+this.uid+'/Items/'+validateId(id)))).json();
+  }
+  async playback(id) {
+    id=validateId(id);
+    const item=await this.getItem(id);
+    this.item(item);
+    const source=item.MediaSources?.[0];
+    if (!source) throw new MediaError('Aucune source vidéo disponible');
+    const url=this.base('Videos/'+id+'/master.m3u8');
+    url.search=new URLSearchParams({
+      UserId:this.uid, DeviceId:'discord-media-hub', MediaSourceId:source.Id,
+      PlaySessionId:randomBytes(16).toString('hex'), VideoCodec:'h264', AudioCodec:'aac',
+      VideoBitrate:String(this.config.maxBitrate), AudioBitrate:'128000', MaxWidth:'1280',
+      MaxHeight:'720', SegmentContainer:'ts', MinSegments:'1', BreakOnNonKeyFrames:'false',
+      RequireAvc:'true', EnableAutoStreamCopy:'true', AllowVideoStreamCopy:'true', AllowAudioStreamCopy:'true',
+      TranscodingMaxAudioChannels:'2', AudioStreamIndex:String(source.DefaultAudioStreamIndex ?? source.MediaStreams?.find(s=>s.Type==='Audio')?.Index ?? 1)
+    });
+    return url;
+  }
+}

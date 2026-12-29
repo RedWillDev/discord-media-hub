@@ -1,4 +1,4 @@
-import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,PermissionsBitField,Events,ChannelType} from 'discord.js';
+import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,PermissionsBitField,Events,ChannelType,ApplicationFlags} from 'discord.js';
 import {joinVoiceChannel,createAudioPlayer,createAudioResource,AudioPlayerStatus,VoiceConnectionStatus,entersState,StreamType} from '@discordjs/voice';
 import {spawn} from 'node:child_process';
 import {Readable} from 'node:stream';
@@ -7,6 +7,18 @@ import {LiveDashboard} from './live-dashboard.js';
 import {dashboardCommand,dashboardPayload,menuPrefix,menuActions,queryActions,searchModal,searchResultPayload,queueText,queuePayload} from './dashboard.js';
 
 function fail(message,status=400) {return Object.assign(new Error(message),{status});}
+function discordErrorCode(error) {
+  const code=String(error?.code||'');
+  return /^\d{4,6}$/.test(code)?code:'inconnu';
+}
+function cinemaFailure(error,activityEnabled) {
+  const code=discordErrorCode(error);
+  if(code==='10062')return 'Discord a expiré la commande. Réessaie depuis le chat du vocal.';
+  if(code==='50013'||code==='50001')return 'Discord refuse l’accès. Autorise Utiliser les activités dans le salon vocal.';
+  if(activityEnabled===false||code==='50039')return 'Activity indisponible. Active Enable Activities dans le portail développeur Discord, puis vérifie URL Mappings.';
+  if(code==='40060')return 'Cette interaction a déjà reçu une réponse. Vérifie qu’un seul conteneur utilise ce Bot Token.';
+  return 'Discord a refusé le lancement. Vérifie Enable Activities, le mapping HTTPS et les droits du salon. Code Discord : '+code+'.';
+}
 function command(name,description,option) {
   const cmd=new SlashCommandBuilder().setName(name).setDescription(description);
   if(option)cmd.addStringOption(o=>o.setName('recherche').setDescription(option).setRequired(true).setMaxLength(120));
@@ -49,17 +61,55 @@ export class Bot {
     await guild.commands.set(cmds);
     console.log('Bot connecté ; commandes enregistrées.');
     await this.liveDashboard.start(this.client);
+    if(this.config.cinema)void this.checkActivitySettings();
   }
-  async authorized(user,channel) {
+  async checkActivitySettings() {
+    try {
+      const app=await this.client.application.fetch();
+      this.activityEnabled=app.flags?.has(ApplicationFlags.Embedded);
+      if(this.activityEnabled===false)console.warn('[Cinéma] Activity non activée dans le portail développeur Discord (Enable Activities).');
+      else if(this.activityEnabled===true)console.log('[Cinéma] Activity activée dans Discord. Vérifie aussi le mapping HTTPS.');
+      if(app.interactionsEndpointURL)console.warn('[Discord] Interactions Endpoint URL renseignée ; laisse ce champ vide pour recevoir les commandes via le Gateway du bot.');
+    }catch(error){console.warn('[Cinéma] Impossible de vérifier les paramètres de l’application Discord (code '+discordErrorCode(error)+').');}
+  }
+  voiceMembership(user,channel) {
     const guild=this.client.guilds.cache.get(this.config.guildId);
     if(!guild || !channel || guild.voiceStates.cache.get(user)?.channelId!==channel) throw fail('Rejoins le salon vocal du serveur configuré.',403);
     const voice=guild.channels.cache.get(channel);
     if(voice?.type!==ChannelType.GuildVoice) throw fail('Utilise un salon vocal classique.',403);
+    return {guild,voice};
+  }
+  async authorized(user,channel) {
+    const {guild,voice}=this.voiceMembership(user,channel);
     if(this.config.roleId) {
       const member=await guild.members.fetch({user,force:true});
       if(!member.roles.cache.has(this.config.roleId)) throw fail('Rôle Discord requis.',403);
     }
     return voice;
+  }
+  authorizeCinemaInteraction(i,channel) {
+    // Interaction member roles and the Gateway voice-state cache are already supplied by Discord.
+    // No HTTP, Jellyfin, or member fetch before the initial launch response (3 s deadline).
+    this.voiceMembership(i.user.id,channel);
+    if(this.config.roleId){
+      const roles=i.member?.roles;
+      if(!(Array.isArray(roles)?roles.includes(this.config.roleId):roles?.cache?.has(this.config.roleId)))throw fail('Rôle Discord requis.',403);
+    }
+  }
+  async launchCinema(i,channel) {
+    if(!this.config.cinema)throw fail('Le module cinéma est désactivé.',404);
+    this.authorizeCinemaInteraction(i,channel);
+    if(i.channelId!==channel)return i.reply({content:'Ouvre le chat de ton salon vocal <#'+channel+'> et lance **/cinema**. Tu peux aussi utiliser le lanceur d’Activités Discord.',flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
+    if(i.memberPermissions&&!i.memberPermissions.has(PermissionsBitField.Flags.UseEmbeddedActivities))throw fail('Permission Utiliser les activités manquante dans ce salon vocal.',403);
+    try {
+      await i.launchActivity();
+      console.log('[Cinéma] Discord a accepté le lancement de l’Activity.');
+    }catch(error){
+      const diagnosis=cinemaFailure(error,this.activityEnabled);
+      console.warn('[Cinéma] '+diagnosis+' (code '+discordErrorCode(error)+').');
+      if(['10062','40060'].includes(discordErrorCode(error)))return; // Expired or already acknowledged: a second callback cannot succeed.
+      throw fail(diagnosis,400);
+    }
   }
   present(user,channel) {
     return this.client.guilds.cache.get(this.config.guildId)?.voiceStates.cache.get(user)?.channelId===channel;
@@ -159,12 +209,7 @@ export class Bot {
     if(i.isButton()) {
       if(!menuActions.has(action))return;
       this.liveDashboard?.adopt(i.message,this.client.user?.id);
-      if(action==='cinema') {
-        if(!this.config.cinema)throw fail('Le module cinéma est désactivé.',404);
-        await this.authorized(i.user.id,channel);
-        if(i.channelId===channel)return i.launchActivity();
-        return i.reply({content:'Ouvre le chat de ton salon vocal <#'+channel+'> et lance **/cinema**. Les autres membres pourront rejoindre la séance.',flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
-      }
+      if(action==='cinema')return this.launchCinema(i,channel);
       if(!this.config.music)throw fail('Le module musique est désactivé.',404);
       if(queryActions.has(action)) {
         if(!channel)throw fail('Rejoins un salon vocal avant de rechercher.',403);
@@ -211,12 +256,7 @@ export class Bot {
       const channel=this.voiceChannel(i.user.id);
       if(menu)return await this.menuInteraction(i,channel);
       if(i.commandName==='dashboard')return await this.postDashboard(i);
-      if(i.commandName==='cinema') {
-        if(!this.config.cinema)throw fail('Le module cinéma est désactivé.',404);
-        await this.authorized(i.user.id,channel);
-        if(i.channelId!==channel)throw fail('Lance /cinema dans le chat du salon vocal (ou via le lanceur d’Activités).');
-        return await i.launchActivity();
-      }
+      if(i.commandName==='cinema')return await this.launchCinema(i,channel);
       if(!this.config.music)return;
       await i.deferReply({flags:MessageFlags.Ephemeral});
       await this.authorized(i.user.id,channel);
@@ -232,7 +272,8 @@ export class Bot {
       }
     } catch(e) {
       const content=e.status&&e.status<500?e.message:'Erreur de service. Vérifie les journaux du conteneur.';
-      try {if(i.deferred||i.replied)await i.editReply(content);else await i.reply({content,flags:MessageFlags.Ephemeral});}catch{}
+      if(!e.status||e.status>=500)console.warn('[Discord] Erreur de traitement d’interaction (code '+discordErrorCode(e)+').');
+      try {if(i.deferred||i.replied)await i.editReply(content);else await i.reply({content,flags:MessageFlags.Ephemeral});}catch(error){console.warn('[Discord] Réponse à l’interaction impossible (code '+discordErrorCode(error)+').');}
     }
   }
 }

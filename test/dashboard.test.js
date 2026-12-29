@@ -40,6 +40,7 @@ function mockBot(){
   b.voiceChannel=()=> 'voice';
   b.client={user:{id:'bot'}};
   b.authorized=async()=>{};
+  b.authorizeCinemaInteraction=()=>{};
   b.nav={search:async()=>[{id:'test1',title:'Title'}],song:async id=>({id,title:'Track'})};
   b.enqueue=async(u,c,tracks)=>tracks.length;
   return b;

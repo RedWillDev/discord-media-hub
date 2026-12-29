@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.1.6 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.1.7 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.6` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.7` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -149,6 +149,13 @@ docker exec swag nginx -s reload
 6. Choisis une vidéo, puis « Activer le lecteur ». Chaque spectateur doit activer son lecteur une fois pour lever les restrictions de lecture automatique. Le premier participant est l'organisateur et contrôle la sélection, la lecture et le déplacement. Si l'organisateur quitte le vocal, un autre participant peut prendre la main.
 
 Le backend sert les manifests et segments HLS via des références temporaires relatives au proxy de l’Activity ; aucune clé d'accès, aucun chemin de fichier ni URL originale Jellyfin n'est envoyé volontairement au navigateur. Les commentaires et métadonnées HLS superflus sont filtrés, ainsi que les références hors de la vidéo choisie. Le dashboard Discord ne publie pas de lien externe. L'Activity nécessite cependant une adresse HTTPS accessible par Discord : son domaine et les URL temporaires du proxy peuvent être découverts. Utilise un domaine dédié au Media Hub et une adresse Jellyfin interne si tu souhaites garder ton domaine Jellyfin privé. Ce mécanisme n'est pas un DRM et ne garantit pas qu'un spectateur autorisé ne pourra jamais examiner ou partager ses requêtes de lecture. Le contrôle vérifie que l'utilisateur reste dans le vocal autorisé. Limite de 200 sessions actives ; les sessions, files d'attente et séances sont en mémoire et réinitialisées lors du redémarrage du conteneur.
+
+### Dépannage : « L’application ne répond plus » ou « Échec de l’interaction » après /cinema
+
+- Vérifie que le bot est en ligne et que les journaux affichent « Bot connecté ; commandes enregistrées ».
+- Dans le portail développeur Discord, sur la **même application que le Bot Token**, active **Activities → Enable Activities**, puis dans **URL Mappings** configure `/` vers le domaine HTTPS du Media Hub (sans `https://`). Ne renseigne pas **Interactions Endpoint URL** : le bot utilise le Gateway Discord pour recevoir les commandes.
+- Vérifie que le membre dispose de la permission **Utiliser les activités** dans le salon vocal, et lance `/cinema` dans le chat de ce salon. Pour isoler le problème, essaie aussi de lancer l’Activity via le lanceur d’Activités Discord.
+- Si le lancement est refusé, le conteneur journalise un diagnostic `[Cinéma]` avec le code Discord sans afficher de token ni d’URL privée. Le code `10062` indique que l’interaction a expiré ; `40060` indique une interaction déjà reconnue (vérifie qu’un seul conteneur utilise ce Bot Token). Le message « Discord a accepté le lancement de l’Activity » confirme seulement que Discord a accepté le callback : si la fenêtre ne charge pas, vérifie le mapping HTTPS et le proxy.
 
 ## Débit et limites
 

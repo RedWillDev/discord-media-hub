@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import {playbackPlan,copyOptions} from './native-playback.js';
+import {playbackPlan,copyOptions,audioCompatibilityOptions} from './native-playback.js';
 import {describeSource,sanitizeTranscoding} from './playback-diagnostics.js';
 
 export class MediaError extends Error {
@@ -204,11 +204,11 @@ export class Jellyfin {
     if(plan.transport==='direct'){
       url.searchParams.set('Static','true');url.searchParams.set('Container',plan.extension);
     }else{
-      const options={...copyOptions,SegmentContainer:plan.segmentContainer,MinSegments:'1'};
+      const options={...(plan.copyAudio?copyOptions:audioCompatibilityOptions),SegmentContainer:plan.segmentContainer,MinSegments:'1'};
       if(trackIndex(audio))options.AudioStreamIndex=String(audio);
       for(const [key,value] of Object.entries(options))url.searchParams.set(key,value);
     }
-    return {url,transport:plan.transport,extension:plan.extension,source:describeSource(source,streams,audio),requested:{nativeOnly:true,maxBitrate:plan.maxBitrate,maxWidth:null,maxHeight:null,videoCodec:plan.videoCodec,audioCodec:plan.audioCodec,copyVideo:plan.copyVideo,copyAudio:plan.copyAudio,burnSubtitles:burnSubtitleIndex!==null}};
+    return {url,transport:plan.transport,extension:plan.extension,source:describeSource(source,streams,audio),requested:{nativeVideoOnly:true,maxBitrate:plan.maxBitrate,maxWidth:null,maxHeight:null,videoCodec:plan.videoCodec,audioCodec:plan.audioCodec,copyVideo:plan.copyVideo,copyAudio:plan.copyAudio,audioBitrate:plan.audioBitrate??null,maxAudioChannels:plan.maxAudioChannels??null,burnSubtitles:burnSubtitleIndex!==null}};
   }
   async transcodingInfo(deviceId){
     if(typeof deviceId!=='string'||!/^discord-media-hub-[a-f0-9]{24}$/.test(deviceId))return null;

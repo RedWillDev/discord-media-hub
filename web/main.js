@@ -6,7 +6,7 @@ import {createCinemaOverlay} from './cinema-overlay.js';
 import {createAutoPlayback} from './autoplay.js';
 import {createPlaybackSync} from './playback-sync.js';
 import {createPlayerDiagnostics,diagnosticRows} from './player-diagnostics.js';
-import {detectCapabilities} from './client-capabilities.js';
+import {detectCapabilities,nextPlaybackStrategy} from './client-capabilities.js';
 import {createLibraryExplorer} from './library.js';
 
 const $=id=>document.getElementById(id);
@@ -17,7 +17,7 @@ const display=createCinemaDisplay({document,panel:$('cinemaPlayer'),button:$('fu
 const prefix=window.location.hostname.endsWith('.discordsays.com')?'/.proxy/api':'/api';
 let session=null,sdk=null,hls=null,room=null,loaded=null,seekInProgress=false,tab='cinema',stopped=false,polling=false;
 let readyRequest=null;
-let currentTransport=null,currentStrategy=null,fallbackChoice=null,directTimeout=null;
+let currentTransport=null,currentStrategy=null,currentCopyAudio=true,fallbackChoice=null,directTimeout=null;
 const synchronizer=createPlaybackSync(video),diagnostics=createPlayerDiagnostics(video);
 let debugRemote=null,debugTimer=null,debugFetching=null,debugRows=[],debugFetchedAt=0,failedStream=null;
 let trackVersion=null,trackOptions={audio:[],subtitles:[],defaultAudio:null},tracksReady=false,audioIndex=null,subtitleIndex=null,loadedKey=null,videoLoading=null,videoGeneration=0,subtitleGeneration=0;
@@ -143,19 +143,19 @@ async function applySubtitle(state){
 }
 function streamKey(state){const c=trackChoice();return JSON.stringify([state.mediaVersion,c.audioIndex,c.burnSubtitleIndex]);}
 function stopDirectTimer(){if(directTimeout){clearTimeout(directTimeout);directTimeout=null;}}
-function streamFailed(key,transport,strategy,retryable=false){
+function streamFailed(key,transport,strategy,{retryable=false,decodeFailure=false}={}){
   if(loadedKey!==key||!room?.item||streamKey(room)!==key)return;
+  const next=nextPlaybackStrategy({transport,strategy,copyAudio:currentCopyAudio,decodeFailure:decodeFailure&&!retryable});
   stopDirectTimer();
   loaded=null;loadedKey=null;currentTransport=null;autoplay.pause();
-  if(transport==='direct'){video.removeAttribute('src');video.load();}
-  const next=transport==='direct'?'hls':null;
+  video.removeAttribute('src');video.load();
   if(next){
     fallbackChoice={key,strategy:next};failedStream=null;
-    notice('Lecture directe indisponible : tentative de remux sans réencodage…');
+    notice(next==='audio'?'Tentative avec audio AAC compatible, vidéo originale…':'Lecture directe indisponible : tentative HLS avec vidéo originale…');
     setTimeout(()=>{if(!stopped&&room?.item&&streamKey(room)===key)void act(()=>loadVideo(room));},0);
   }else{
     failedStream={key,retryAt:retryable?Date.now()+10000:Infinity};
-    displayError(retryable?'Erreur réseau. Nouvelle tentative en mode natif.':'Ce flux ne peut pas être lu nativement sur ce client. Aucun réencodage ne sera lancé.');
+    displayError(retryable?'Erreur réseau. Nouvelle tentative avec vidéo originale.':'Impossible de lire ce flux avec la vidéo originale. Aucun réencodage vidéo ne sera tenté.');
     renderPlayback();
   }
 }
@@ -175,7 +175,7 @@ async function loadVideo(state) {
     if(hls){hls.destroy();hls=null;}
     autoplay.pause();autoplay.reset();video.removeAttribute('src');video.load();
     synchronizer.reset();diagnostics.reset();debugRemote=null;debugFetchedAt=0;debugFetching=null;
-    loaded=state.mediaVersion;loadedKey=key;currentTransport=transport;currentStrategy=strategy;$('emptyVideo').hidden=true;$('videoQuality').hidden=true;
+    loaded=state.mediaVersion;loadedKey=key;currentTransport=transport;currentStrategy=strategy;currentCopyAudio=result.copyAudio!==false;$('emptyVideo').hidden=true;$('videoQuality').hidden=true;
     if(transport==='direct'){
       video.src=source;
       directTimeout=setTimeout(()=>{if(videoGeneration===gen&&video.readyState<1)streamFailed(key,transport,strategy);},20000);
@@ -183,7 +183,13 @@ async function loadVideo(state) {
       const player=new Hls({maxBufferLength:45,maxMaxBufferLength:60,backBufferLength:20});
       hls=player;let mediaRecovery=false;
       player.on(Hls.Events.FRAG_LOADED,(_,data)=>{if(hls===player)diagnostics.fragment(data);});
-      player.on(Hls.Events.ERROR,(_,data)=>{if(hls!==player)return;diagnostics.error(data);if(data.fatal){if(data.type===Hls.ErrorTypes.MEDIA_ERROR&&!mediaRecovery){mediaRecovery=true;try{player.recoverMediaError();return;}catch{}}player.destroy();hls=null;streamFailed(key,transport,strategy,data.type===Hls.ErrorTypes.NETWORK_ERROR&&(!data.response?.code||data.response.code>=500));}});
+      player.on(Hls.Events.ERROR,(_,data)=>{if(hls!==player)return;diagnostics.error(data);if(data.fatal){
+        const codecFailure=data.details===Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR;
+        const mediaFailure=data.type===Hls.ErrorTypes.MEDIA_ERROR||data.type===Hls.ErrorTypes.MUX_ERROR||codecFailure;
+        if(data.type===Hls.ErrorTypes.MEDIA_ERROR&&!codecFailure&&!mediaRecovery){mediaRecovery=true;try{player.recoverMediaError();return;}catch{}}
+        player.destroy();hls=null;
+        streamFailed(key,transport,strategy,{decodeFailure:mediaFailure,retryable:data.type===Hls.ErrorTypes.NETWORK_ERROR&&(!data.response?.code||data.response.code>=500)});
+      }});
       player.loadSource(source);player.attachMedia(video);
     }else if(video.canPlayType('application/vnd.apple.mpegurl'))video.src=source;
     else{loaded=null;loadedKey=null;failedStream={key,retryAt:Infinity};const e=new Error('Ce client Discord ne prend pas en charge le flux natif.');e.status=422;throw e;}
@@ -270,9 +276,9 @@ for(const [id,delta] of [['back10',-10],['forward10',10]])$(id).addEventListener
 $('audioTrack').addEventListener('change',()=>act(async()=>{if(!room?.item)return;const previous=audioIndex;audioIndex=$('audioTrack').value===''?null:Number($('audioTrack').value);notice('Changement de piste audio…');try{await loadVideo(room);if(subtitleIndex===null)notice();}catch(e){audioIndex=previous;renderTracks();notice('Impossible de changer la piste audio.');throw e;}}));
 $('subtitleTrack').addEventListener('change',()=>act(async()=>{if(!room?.item)return;const previousChoice=subtitleIndex,newChoice=$('subtitleTrack').value===''?null:Number($('subtitleTrack').value);if(newChoice!==null&&!trackOptions.subtitles.some(t=>t.index===newChoice&&t.method==='text')){renderTracks();throw new Error('Les sous-titres graphiques imposeraient un réencodage vidéo.');}subtitleIndex=newChoice;notice();try{await applySubtitle(room);}catch(e){subtitleIndex=previousChoice;renderTracks();throw e;}}));
 video.addEventListener('timeupdate',updateTime);
-video.addEventListener('error',()=>{if(currentTransport&&(currentTransport==='direct'||!hls)&&loadedKey)streamFailed(loadedKey,currentTransport,currentStrategy);});
+video.addEventListener('error',()=>{if(currentTransport&&(currentTransport==='direct'||!hls)&&loadedKey)streamFailed(loadedKey,currentTransport,currentStrategy,{decodeFailure:[3,4].includes(video.error?.code),retryable:video.error?.code===2});});
 video.addEventListener('loadedmetadata',()=>{stopDirectTimer();if(video.videoHeight){$('videoQuality').textContent=video.videoHeight+'p';$('videoQuality').hidden=false;}if(room)sync(room);});
-video.addEventListener('canplay',()=>{if(fallbackChoice?.key===loadedKey&&!subtitleIndex)notice();if(failedStream?.key===loadedKey){failedStream=null;if($('error').textContent==='Erreur réseau. Nouvelle tentative en mode natif.')clearError();}if(room)sync(room);});
+video.addEventListener('canplay',()=>{if(fallbackChoice?.key===loadedKey&&!subtitleIndex)notice();if(failedStream?.key===loadedKey){failedStream=null;if($('error').textContent==='Erreur réseau. Nouvelle tentative avec vidéo originale.')clearError();}if(room)sync(room);});
 video.addEventListener('resize',()=>{if(video.videoHeight){$('videoQuality').textContent=video.videoHeight+'p';$('videoQuality').hidden=false;}});
 video.addEventListener('ended',()=>{if(room?.canControl&&room.playing)void api('/room/control',{action:'pause'}).catch(()=>{});});
 for(const button of document.querySelectorAll('[data-music]'))button.addEventListener('click',()=>act(async()=>{await api('/music/control',{action:button.dataset.music});await refreshMusic();}));

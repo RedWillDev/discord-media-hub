@@ -1,6 +1,6 @@
 // These are capability probes, not guarantees. A real decode error triggers the next transport.
 const videoCodecs={h264:['avc1.640034','avc1.640028','avc1.42E01E'],hevc:['hvc1.2.4.L153.B0','hev1.2.4.L153.B0','hvc1.1.6.L120.B0'],av1:['av01.0.12M.10','av01.0.08M.08'],vp9:['vp09.00.51.08','vp9'],vp8:['vp8']};
-const audioCodecs={aac:['mp4a.40.2'],opus:['opus'],vorbis:['vorbis'],mp3:['mp3','mp4a.6B'],ac3:['ac-3'],eac3:['ec-3'],none:['']};
+const audioCodecs={aac:['mp4a.40.2'],opus:['opus'],vorbis:['vorbis'],mp3:['mp3','mp4a.6B'],ac3:['ac-3'],eac3:['ec-3'],flac:['flac','fLaC'],alac:['alac'],none:['']};
 const containers={mp4:'video/mp4',webm:'video/webm',mkv:'video/x-matroska'};
 function mime(type,v,a){const codecs=[v,a].filter(Boolean).join(', ');return type+(codecs?'; codecs="'+codecs+'"':'');}
 export function detectCapabilities(video,{mse=globalThis.MediaSource,nativeHls=Boolean(video.canPlayType('application/vnd.apple.mpegurl'))}={}){
@@ -16,6 +16,11 @@ export function detectCapabilities(video,{mse=globalThis.MediaSource,nativeHls=B
     }
   }
   for(const v of ['h264','hevc','av1'])if(videoCodecs[v].some(c=>source(mime('video/mp4',c,''))))hlsVideo.push(v);
-  for(const a of ['aac','ac3','eac3','mp3','opus'])if(audioCodecs[a].some(c=>source(mime('audio/mp4','',c))))hlsAudio.push(a);
+  for(const a of ['aac','ac3','eac3','mp3','opus','flac','alac'])if(audioCodecs[a].some(c=>source(mime('audio/mp4','',c))))hlsAudio.push(a);
   return {direct,hlsVideo,hlsAudio};
+}
+// A bounded fallback ladder. Network failures never request an audio encoder.
+export function nextPlaybackStrategy({transport,strategy,copyAudio,decodeFailure}){
+  if(transport==='direct')return 'hls';
+  return transport==='hls'&&strategy!=='audio'&&copyAudio&&decodeFailure?'audio':null;
 }

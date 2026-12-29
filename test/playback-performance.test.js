@@ -54,7 +54,7 @@ test('API diagnostic : seulement le flux authentifié, DeviceId propre et donné
   const jelly=new Jellyfin({url:'http://jellyfin.private:8096',username:'discord',password:'secret',maxBitrate:4000000},async(url,options)=>{
     if(url.pathname.includes('Authenticate'))return Response.json({AccessToken:'SECRET',User:{Id:'uid'}});
     if(url.pathname.endsWith('.m3u8')){device=url.searchParams.get('DeviceId');assert.ok(options.headers.Authorization.includes('DeviceId="'+device+'"'));return new Response('#EXTM3U\n#EXTINF:4,\nsegment.ts\n',{headers:{'content-type':'application/vnd.apple.mpegurl'}});}
-    if(url.pathname.endsWith('/Sessions')){probes++;const id=url.searchParams.get('deviceId');assert.equal(id,device);const entry={DeviceId:id,RemoteEndPoint:'http://jellyfin.private',TranscodingInfo:{IsVideoDirect:false,IsAudioDirect:true,Width:1280,Height:720,VideoCodec:'h264',AudioCodec:'aac',Framerate:42,TranscodeReasons:['VideoCodecNotSupported','secret']}};return Response.json([{...entry,DeviceId:'different'},...(mode==='match'?[entry]:[])]);}
+    if(url.pathname.endsWith('/Sessions')){probes++;const id=url.searchParams.get('deviceId');assert.equal(id,device);const entry={DeviceId:id,RemoteEndPoint:'http://jellyfin.private',TranscodingInfo:mode==='audio'?{IsVideoDirect:true,IsAudioDirect:false,Width:1920,Height:1080,VideoCodec:'hevc',AudioCodec:'aac',AudioChannels:2,TranscodeReasons:['AudioCodecNotSupported']}:{IsVideoDirect:false,IsAudioDirect:true,Width:1280,Height:720,VideoCodec:'h264',AudioCodec:'aac',Framerate:42,TranscodeReasons:['VideoCodecNotSupported','secret']}};return Response.json([{...entry,DeviceId:'different'},...(mode==='no-match'?[]:[entry])]);}
     return Response.json(item);
   });
   const config={clientId:'123',secret:'private',guildId:'guild1',roleId:'',cinema:true,music:false},channel='123456789012345678';
@@ -74,5 +74,10 @@ test('API diagnostic : seulement le flux authentifié, DeviceId propre et donné
   mode='no-match';const stream=await (await call('/api/room/stream',{mediaVersion},guest)).json();const old=device;
   await call('/api/'+stream.url.slice(2));assert.notEqual(device,old);
   const guestData=await (await call(path,undefined,guest)).json();assert.equal(guestData.actual,null);
+  mode='audio';const audioOnly=await (await call('/api/room/stream',{mediaVersion,strategy:'audio'},guest)).json();assert.equal(audioOnly.copyAudio,false);
+  assert.equal((await call('/api/'+audioOnly.url.slice(2))).status,200);
+  const audioData=await (await call(path,undefined,guest)).json();assert.equal(audioData.actual.mode,'audio-transcode');assert.equal(audioData.nativeBlocked,false);assert.equal(audioData.requested.copyVideo,true);assert.equal(audioData.requested.audioBitrate,256000);assert.equal(audioData.actual.height,1080);
+  assert.equal((await call('/api/room/stream',{mediaVersion,strategy:'audio'},guest)).status,200);
+  assert.equal((await call('/api/room/stream',{mediaVersion},host)).status,422);
   inVoice=false;assert.equal((await call(path,undefined,host)).status,403);
 });

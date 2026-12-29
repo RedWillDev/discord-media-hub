@@ -121,10 +121,10 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
       if(rooms.get(s.channel).mediaVersion!==version||s.streamSequence!==sequence)throw error('Vidéo modifiée.',409);
       tickets.revokeSession(req.sessionId);
       const mediaToken=tickets.issue(req.sessionId,version,url);
-      s.playback={version,key,ticket:mediaToken,transport,extension,directServed:false,nativeCopy:transport==='hls'&&requested?.nativeOnly===true,nativeBlocked:false,rootUrl:url,deviceId:url.searchParams.get('DeviceId'),source,requested,diagnosticCache:null,diagnosticPending:null};
+      s.playback={version,key,ticket:mediaToken,transport,extension,directServed:false,nativeCopy:transport==='hls'&&requested?.nativeVideoOnly===true,nativeBlocked:false,rootUrl:url,deviceId:url.searchParams.get('DeviceId'),source,requested,diagnosticCache:null,diagnosticPending:null};
     }
-    if(s.playback.nativeBlocked)throw error('Jellyfin a signalé un réencodage : lecture bloquée par le mode natif.',422);
-    res.json({url:'./media/'+s.playback.ticket+'.'+s.playback.extension,transport:s.playback.transport});
+    if(s.playback.nativeBlocked)throw error('Jellyfin a signalé un réencodage vidéo : lecture bloquée.',422);
+    res.json({url:'./media/'+s.playback.ticket+'.'+s.playback.extension,transport:s.playback.transport,copyAudio:s.playback.requested?.copyAudio!==false});
   });
   app.get('/api/room/diagnostics',auth,async(req,res)=>{
     const s=req.session,r=rooms.get(s.channel),p=s.playback;

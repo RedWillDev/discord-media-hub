@@ -65,7 +65,7 @@ export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
   const playback=direct?session.playback:null;
   const subtitles=/\/Subtitles\/\d+\/0\/Stream\.vtt$/i.test(entry.url.pathname);
   const native=session.playback?.version===entry.version&&session.playback.nativeCopy&&!subtitles?session.playback:null;
-  if(native?.nativeBlocked)throw new MediaError('Réencodage détecté : lecture native bloquée',422);
+  if(native?.nativeBlocked)throw new MediaError('Réencodage vidéo détecté : lecture bloquée',422);
   const range=req.headers.range;
   if(range&&(typeof range!=='string'||!/^bytes=(?:\d+-\d*|-\d+)$/.test(range)||range.length>80))throw new MediaError('Plage invalide',416);
   const abort=new AbortController();
@@ -102,7 +102,7 @@ export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
     }
     if(entry.url.pathname.endsWith('.m3u8') || /mpegurl/i.test(type)) {
       const manifest=await r.text();
-      const filtered=native?filterNativeManifest(manifest,entry.url):manifest;
+      const filtered=native?filterNativeManifest(manifest,entry.url,native.rootUrl):manifest;
       const rewritten=rewriteManifest(filtered,entry.url,url=>{
         if(native)url=pinNativeCopyUrl(url,native.rootUrl);
         const ticket=tickets.issue(entry.session,entry.version,url);

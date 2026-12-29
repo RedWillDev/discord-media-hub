@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Jellyfin} from '../src/media.js';
 import {createApp} from '../src/server.js';
-const item={Id:'abc',Name:'Démo',Type:'Movie',RunTimeTicks:1200000000,MediaSources:[{Id:'media',Path:'/private/video.mkv',DefaultAudioStreamIndex:1,MediaStreams:[{Index:0,Type:'Video'},{Index:1,Type:'Audio',Language:'fra',DisplayTitle:'Français AAC'},{Index:2,Type:'Audio',Language:'eng',DisplayTitle:'Anglais AC3'},{Index:3,Type:'Subtitle',Language:'fra',IsTextSubtitleStream:true,Codec:'srt',DisplayTitle:'Français SRT',Path:'/secret/sub.srt'},{Index:4,Type:'Subtitle',Language:'eng',IsTextSubtitleStream:false,Codec:'pgssub',DisplayTitle:'English PGS'}]}]};
+const item={Id:'abc',Name:'Démo',Type:'Movie',RunTimeTicks:1200000000,MediaSources:[{Id:'media',Path:'/private/video.mkv',DefaultAudioStreamIndex:1,MediaStreams:[{Index:0,Type:'Video',Codec:'h264'},{Index:1,Type:'Audio',Codec:'aac',Language:'fra',DisplayTitle:'Français AAC'},{Index:2,Type:'Audio',Codec:'ac3',Channels:6,Language:'eng',DisplayTitle:'Anglais AC3'},{Index:3,Type:'Subtitle',Language:'fra',IsTextSubtitleStream:true,Codec:'srt',DisplayTitle:'Français SRT',Path:'/secret/sub.srt'},{Index:4,Type:'Subtitle',Language:'eng',IsTextSubtitleStream:false,Codec:'pgssub',DisplayTitle:'English PGS'}]}]};
 function jellyFixture(){const requests=[];let invalid=false;const jelly=new Jellyfin({url:'http://jellyfin.private:8096',username:'discord',password:'secret',maxBitrate:4000000},async(url,options)=>{
   requests.push({url,options});
   if(url.pathname.includes('Authenticate'))return Response.json({AccessToken:'SECRET',User:{Id:'userId'}});
@@ -41,8 +41,12 @@ test('choix locaux par spectateur, VTT privé par ticket, vidéo inchangée pour
   assert.equal((await call('/api/room/stream',{mediaVersion,audioIndex:'2'},guest)).status,400);
   const original=await (await call('/api/room/stream',{mediaVersion},host)).json();
   assert.equal((await call('/api/room/stream',{mediaVersion,audioIndex:2,burnSubtitleIndex:4},guest)).status,422);
-  const personalized=await (await call('/api/room/stream',{mediaVersion,audioIndex:2},guest)).json();assert.notEqual(personalized.url,original.url);
-  assert.equal((await call('/api/'+personalized.url.slice(2))).status,200);assert.equal(requests.at(-1).url.searchParams.get('AudioStreamIndex'),'2');assert.equal(requests.at(-1).url.searchParams.get('SubtitleStreamIndex'),'-1');
+  const personalized=await (await call('/api/room/stream',{mediaVersion,audioIndex:2,capabilities:{hlsVideo:['h264'],hlsAudio:['aac']}},guest)).json();assert.notEqual(personalized.url,original.url);assert.equal(personalized.copyAudio,false);assert.equal(original.copyAudio,true);
+  const manifest=await call('/api/'+personalized.url.slice(2));assert.equal(manifest.status,200);assert.equal(requests.at(-1).url.searchParams.get('AudioStreamIndex'),'2');assert.equal(requests.at(-1).url.searchParams.get('SubtitleStreamIndex'),'-1');
+  const playlist=await manifest.text();assert.ok(!playlist.includes('jellyfin.private'));const segment=playlist.split('\n').find(line=>line.startsWith('./'));assert.ok(segment);
+  assert.equal((await call('/api/media/'+segment.slice(2))).status,200);
+  const segmentRequest=requests.findLast(r=>r.url.pathname.endsWith('.ts')).url.searchParams;
+  assert.equal(segmentRequest.get('VideoCodec'),'copy');assert.equal(segmentRequest.get('AudioCodec'),'aac');assert.equal(segmentRequest.get('AllowVideoStreamCopy'),'true');assert.equal(segmentRequest.get('AllowAudioStreamCopy'),'false');assert.equal(segmentRequest.get('AudioBitRate'),'256000');assert.equal(segmentRequest.get('MaxAudioChannels'),'2');assert.equal(segmentRequest.get('AudioStreamIndex'),'2');assert.equal(segmentRequest.has('VideoBitrate'),false);
   assert.equal((await call('/api/'+original.url.slice(2))).status,200);assert.equal(requests.at(-1).url.searchParams.get('AudioStreamIndex'),'1');
   assert.equal((await call('/api/room/subtitle',{mediaVersion,index:4},guest)).status,400);
   const sub=await (await call('/api/room/subtitle',{mediaVersion,index:3},guest)).json();assert.match(sub.url,/^\.\/media\/[A-Za-z0-9_-]{32}\.vtt$/);

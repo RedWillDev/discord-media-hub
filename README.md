@@ -4,6 +4,28 @@ Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jelly
 
 **Version 0.1.0 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
+## Installation rapide avec l’image Docker (sans compilation)
+
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.0` (version conseillée) et `latest`.
+
+Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
+
+Pour télécharger l’image privée, crée un [token GitHub classique](https://github.com/settings/tokens/new) avec la permission minimale `read:packages`. Connecte-toi à GHCR depuis ton serveur ; saisis le token lorsqu’il te demande un mot de passe :
+
+```bash
+docker login ghcr.io -u RedWillDev
+cp env.example .env
+chmod 600 .env
+nano .env
+docker compose pull
+docker compose up -d
+docker compose logs -f discord-media-hub
+```
+
+Ne partage jamais le token GitHub, les secrets Discord ni les identifiants des serveurs média. Les identifiants média sont configurés sur ton serveur, pas dans l’image.
+
+Si tu as cloné ce dépôt plutôt que téléchargé les assets, utilise `docker compose -f compose.release.yaml up -d` (et `docker compose -f compose.release.yaml pull`). Le fichier `compose.yaml` du dépôt conserve le mode de compilation local. Pour mettre à jour une image versionnée, change le tag dans `compose.yaml` ou la variable `MEDIA_HUB_IMAGE`, puis relance `docker compose pull && docker compose up -d`.
+
 ## 1. Créer l'application Discord
 
 1. Ouvre <https://discord.com/developers/applications>, puis **New Application**. Nom : Media Hub.

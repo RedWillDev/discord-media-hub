@@ -1,0 +1,21 @@
+services:
+  discord-media-hub:
+    image: ${MEDIA_HUB_IMAGE:-ghcr.io/redwilldev/discord-media-hub:0.1.0}
+    container_name: discord-media-hub
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "3000"
+    expose:
+      - "3000"
+    networks:
+      - media
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+networks:
+  media:
+    external: true
+    name: ${MEDIA_NETWORK:-swag}

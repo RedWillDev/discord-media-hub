@@ -17,6 +17,7 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
     if(req.url.startsWith('/.proxy/'))req.url=req.url.slice(7);
     res.set('X-Content-Type-Options','nosniff');
     res.set('Referrer-Policy','no-referrer');
+    res.set('X-Robots-Tag','noindex, nofollow, noarchive');
     next();
   });
   app.use(express.json({limit:'16kb'}));
@@ -113,7 +114,7 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
     if(res.headersSent)return next(err);
     const status=Number(err.status)||500;
     if(status>=500)console.warn('Erreur de service HTTP',status);
-    res.status(status>=400&&status<=599?status:500).json({error:err.status?err.message:'Service indisponible.'});
+    res.status(status>=400&&status<=599?status:500).json({error:status>=500?'Service indisponible.':err.type==='entity.parse.failed'?'Requête invalide.':err.status?err.message:'Requête invalide.'});
   });
   const timer=setInterval(()=>{
     for(const [id,s] of sessions)if(s.expires<=Date.now()||!bot.present(s.user,s.channel)){sessions.delete(id);tickets.revokeSession(id);}

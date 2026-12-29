@@ -85,22 +85,46 @@ export class Jellyfin {
   authorization(token) {
     return 'MediaBrowser Client="Discord Media Hub", Device="Server", DeviceId="discord-media-hub", Version="0.1.0"' + (token ? ', Token="'+token+'"' : '');
   }
+  headers(token) {return {Authorization:this.authorization(token),'X-Emby-Token':token};}
   async login() {
-    if(this.token) return;
+    if(this.token&&this.uid) return;
     if(!this.loginPromise) this.loginPromise=(async()=>{
+      if(this.config.apiKey){
+        const token=this.config.apiKey;
+        let user;
+        if(this.config.userId){
+          const response=await fetchChecked(this.base('Users/'+validateId(this.config.userId)),{headers:this.headers(token)},this.fetcher);
+          user=await response.json();
+          if(String(user?.Id).replaceAll('-','').toLowerCase()!==this.config.userId.replaceAll('-','').toLowerCase())throw new MediaError('Utilisateur Jellyfin introuvable. Vérifie JELLYFIN_USER_ID.');
+        }else{
+          const name=this.config.username?.toLowerCase();
+          if(!name)throw new MediaError('Configure JELLYFIN_USER ou JELLYFIN_USER_ID avec la clé API.');
+          const response=await fetchChecked(this.base('Users'),{headers:this.headers(token)},this.fetcher);
+          const users=await response.json();
+          const matches=Array.isArray(users)?users.filter(u=>typeof u.Name==='string'&&u.Name.toLowerCase()===name):[];
+          if(matches.length!==1)throw new MediaError('Utilisateur Jellyfin introuvable. Vérifie JELLYFIN_USER.');
+          user=matches[0];
+        }
+        if(!user?.Id||user.Policy?.IsDisabled||user.Policy?.EnableMediaPlayback===false)throw new MediaError('Le compte Jellyfin choisi ne peut pas lire les médias.');
+        this.uid=validateId(user.Id);this.token=token;
+        return;
+      }
       const r=await fetchChecked(this.base('Users/AuthenticateByName'),{method:'POST',headers:{Authorization:this.authorization(),'Content-Type':'application/json'},body:JSON.stringify({Username:this.config.username,Pw:this.config.password})},this.fetcher);
       const data=await r.json();
       if(!data.AccessToken || !data.User?.Id) throw new MediaError('Authentification Jellyfin impossible');
-      this.token=data.AccessToken; this.uid=data.User.Id;
+      this.uid=validateId(data.User.Id);this.token=data.AccessToken;
     })().finally(()=>{this.loginPromise=null;});
     return this.loginPromise;
   }
   async request(url, options={}) {
+    const target=new URL(url),base=this.base('');
+    if(target.origin!==base.origin||!target.pathname.startsWith(base.pathname)||target.username||target.password||options.method&&options.method.toUpperCase()!=='GET')throw new MediaError('Requête média externe ou non autorisée.');
+    // Only read requests to the configured Jellyfin host ever receive the token.
     await this.login();
-    const send=()=>this.fetcher(url,{redirect:'error',signal:AbortSignal.timeout(30000),...options,headers:{...options.headers,Authorization:this.authorization(this.token),'X-Emby-Token':this.token}});
+    const send=()=>this.fetcher(target,{signal:AbortSignal.timeout(30000),...options,redirect:'error',headers:{...options.headers,...this.headers(this.token)}});
     let r=await send();
-    if(r.status===401) {
-      await r.body?.cancel(); this.token=null; await this.login(); r=await send();
+    if(r.status===401&&!this.config.apiKey) {
+      await r.body?.cancel(); this.token=null;this.uid=null; await this.login(); r=await send();
     }
     if(!r.ok) {await r.body?.cancel(); throw new MediaError('Jellyfin : requête refusée ('+r.status+')',r.status===404?404:502);}
     return r;
@@ -108,17 +132,29 @@ export class Jellyfin {
   async search(query) {
     await this.login();
     const url=this.base('Items');
-    url.search=new URLSearchParams({UserId:this.uid,Recursive:'true',IncludeItemTypes:'Movie,Episode',SearchTerm:query||'',Limit:'40',SortBy:query?'SortName':'DateCreated',SortOrder:query?'Ascending':'Descending',Fields:'Overview,ProductionYear,RunTimeTicks'});
+    url.search=new URLSearchParams({UserId:this.uid,Recursive:'true',IncludeItemTypes:'Movie,Episode',SearchTerm:query||'',Limit:'40',SortBy:query?'SortName':'DateCreated',SortOrder:query?'Ascending':'Descending',Fields:'ProductionYear,RunTimeTicks'});
     const data=await (await this.request(url)).json();
     return (data.Items||[]).map(this.item);
   }
   item(item) {
     if(!item || !['Movie','Episode'].includes(item.Type)) throw new MediaError('Vidéo indisponible',404);
-    return {id:validateId(item.Id),title:item.Type==='Episode'?[item.SeriesName,item.Name].filter(Boolean).join(' — '):item.Name,year:item.ProductionYear||null,description:item.Overview||'',duration:(item.RunTimeTicks||0)/1e7};
+    return {id:validateId(item.Id),title:item.Type==='Episode'?[item.SeriesName,item.Name].filter(Boolean).join(' — '):item.Name,year:item.ProductionYear||null,duration:(item.RunTimeTicks||0)/1e7};
   }
   async getItem(id) {
     await this.login();
-    return (await this.request(this.base('Users/'+this.uid+'/Items/'+validateId(id)))).json();
+    id=validateId(id);
+    if(this.config.apiKey){
+      // A server-wide key must not turn a client-supplied item ID into unrestricted access.
+      // Query from the selected user's library root before fetching playback details.
+      const list=this.base('Items');
+      list.search=new URLSearchParams({UserId:this.uid,Ids:id,Recursive:'true',IncludeItemTypes:'Movie,Episode',Limit:'1'});
+      const {Items}=await (await this.request(list)).json();
+      const canonical=value=>String(value).replaceAll('-','').toLowerCase();
+      if(!Array.isArray(Items)||!Items.some(item=>canonical(item.Id)===canonical(id)&&['Movie','Episode'].includes(item.Type)))throw new MediaError('Vidéo indisponible',404);
+    }
+    const item=this.config.apiKey?this.base('Items/'+id):this.base('Users/'+this.uid+'/Items/'+id);
+    if(this.config.apiKey)item.searchParams.set('UserId',this.uid);
+    return (await this.request(item)).json();
   }
   async playback(id) {
     id=validateId(id);

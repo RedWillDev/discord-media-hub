@@ -43,7 +43,17 @@ export function readConfig(env = process.env) {
   const guildId=snowflake('DISCORD_GUILD_ID');
   const secret=cinema?required('DISCORD_CLIENT_SECRET'):'';
   const roleId=snowflake('DISCORD_ALLOWED_ROLE_ID',true);
-  const jellyfin=cinema?{url:url('JELLYFIN_URL'),username:required('JELLYFIN_USER'),password:required('JELLYFIN_PASSWORD'),maxBitrate:bitrate}:null;
+  let jellyfin=null;
+  if(cinema){
+    const apiKey=env.JELLYFIN_API_KEY?.trim()||'';
+    const username=env.JELLYFIN_USER?.trim()||'';
+    const userId=env.JELLYFIN_USER_ID?.trim()||'';
+    if(apiKey&&!/^[a-zA-Z0-9._~-]{1,256}$/.test(apiKey))fail('JELLYFIN_API_KEY invalide. Copie la clé API sans guillemets internes ni espaces.');
+    if(apiKey&&userId&&!/^(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$/.test(userId))fail('JELLYFIN_USER_ID doit être un identifiant Jellyfin valide.');
+    // The server-wide API key has no user identity. Always scope playback to an explicitly chosen account.
+    if(apiKey&&!username&&!userId)fail('Avec JELLYFIN_API_KEY, renseigne JELLYFIN_USER (nom du compte dédié, sans mot de passe) ou JELLYFIN_USER_ID.');
+    jellyfin={url:url('JELLYFIN_URL'),maxBitrate:bitrate,apiKey,username:apiKey?username:required('JELLYFIN_USER'),password:apiKey?'':required('JELLYFIN_PASSWORD'),userId:apiKey?userId:''};
+  }
   const navidrome=music?{url:url('NAVIDROME_URL'),apiKey:env.NAVIDROME_API_KEY?.trim(),username:env.NAVIDROME_USER?.trim(),password:env.NAVIDROME_PASSWORD}:null;
   if(navidrome&&!navidrome.apiKey&&(!navidrome.username||!navidrome.password))fail('Navidrome : renseigne NAVIDROME_API_KEY ou NAVIDROME_USER et NAVIDROME_PASSWORD.');
   return {token,clientId,guildId,secret,roleId,port,cinema,music,names,dashboard,jellyfin,navidrome};

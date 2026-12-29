@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.1.5 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.1.6 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.5` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.6` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -38,9 +38,24 @@ Si tu as cloné ce dépôt plutôt que téléchargé les assets, utilise `docker
 
 ## 2. Préparer tes serveurs média
 
-- Jellyfin : crée un utilisateur non administrateur `discord`, avec accès uniquement aux bibliothèques prévues et permission de lire/transcoder. Le mot de passe reste dans `.env`.
+- Jellyfin : crée un utilisateur non administrateur `discord`, avec accès uniquement aux bibliothèques prévues et permission de lire/transcoder. Le mot de passe reste dans `.env`. Si tu utilises une clé API à la place du mot de passe, suis le paragraphe ci-dessous.
 - Navidrome : crée un compte non administrateur à accès limité, puis utilise sa clé API si ton serveur la propose, sinon son identifiant et son mot de passe. Ne réutilise pas ton compte administrateur.
 - Utilise uniquement des contenus dont tu as l'autorisation de diffusion.
+
+### Jellyfin : authentification facultative par clé API
+
+Dans le tableau de bord administrateur Jellyfin, ouvre **Clés API**, crée une clé `Discord Media Hub` et garde-la uniquement sur le serveur. Dans ton Compose ou `.env`, configure :
+
+```yaml
+environment:
+  JELLYFIN_URL: "http://jellyfin:8096"
+  JELLYFIN_API_KEY: "ta_cle_api"
+  JELLYFIN_USER: "discord"
+```
+
+La clé remplace `JELLYFIN_PASSWORD`, mais **le nom du compte dédié reste nécessaire** pour limiter les recherches et les lectures à son catalogue. Tu peux aussi renseigner `JELLYFIN_USER_ID` (identifiant du compte) à la place de `JELLYFIN_USER`. L'ID explicite prend la priorité sur le nom ; aucune sélection automatique d'un administrateur ni utilisation sans compte n'est effectuée. La clé API prend la priorité sur l'authentification par mot de passe. Sans clé, l'ancien mode fonctionne comme avant.
+
+Une clé API Jellyfin est une autorisation à portée serveur, pas un jeton de compte limité. Elle est envoyée uniquement dans les en-têtes HTTP vers Jellyfin et jamais au navigateur. Le bot vérifie que les films demandés apparaissent dans le catalogue du compte choisi. Pour la sécurité maximale, préfère néanmoins le compte non administrateur avec mot de passe, car les permissions du compte sont alors imposées par Jellyfin indépendamment du bot. Ne communique jamais ta clé dans Discord ou dans un lien ; révoque-la dans Jellyfin si elle est compromise.
 
 ## 3. Installer le conteneur Docker
 
@@ -133,7 +148,7 @@ docker exec swag nginx -s reload
 5. Rejoins un vocal, ouvre le chat associé et lance `/cinema`. Sinon, sélectionne l'Activity Media Hub dans le lanceur d'Activités. Les autres personnes autorisées rejoignent l'Activity.
 6. Choisis une vidéo, puis « Activer le lecteur ». Chaque spectateur doit activer son lecteur une fois pour lever les restrictions de lecture automatique. Le premier participant est l'organisateur et contrôle la sélection, la lecture et le déplacement. Si l'organisateur quitte le vocal, un autre participant peut prendre la main.
 
-Le backend sert les manifests et segments HLS via des références temporaires ; aucune clé d'accès Jellyfin n'est exposée à l'interface. Le contrôle vérifie que l'utilisateur reste dans le vocal autorisé. Limite de 200 sessions actives ; les sessions, files d'attente et séances sont en mémoire et réinitialisées lors du redémarrage du conteneur.
+Le backend sert les manifests et segments HLS via des références temporaires relatives au proxy de l’Activity ; aucune clé d'accès, aucun chemin de fichier ni URL originale Jellyfin n'est envoyé volontairement au navigateur. Les commentaires et métadonnées HLS superflus sont filtrés, ainsi que les références hors de la vidéo choisie. Le dashboard Discord ne publie pas de lien externe. L'Activity nécessite cependant une adresse HTTPS accessible par Discord : son domaine et les URL temporaires du proxy peuvent être découverts. Utilise un domaine dédié au Media Hub et une adresse Jellyfin interne si tu souhaites garder ton domaine Jellyfin privé. Ce mécanisme n'est pas un DRM et ne garantit pas qu'un spectateur autorisé ne pourra jamais examiner ou partager ses requêtes de lecture. Le contrôle vérifie que l'utilisateur reste dans le vocal autorisé. Limite de 200 sessions actives ; les sessions, files d'attente et séances sont en mémoire et réinitialisées lors du redémarrage du conteneur.
 
 ## Débit et limites
 

@@ -45,12 +45,13 @@ async function loadVideo(state) {
   video.pause();video.removeAttribute('src');video.load();
   if(!state.item){loaded=null;$('emptyVideo').hidden=false;return;}
   const {url}=await api('/room/stream',{mediaVersion:state.mediaVersion});
-  const source=new URL(url,window.location.origin+prefix+'/').href;
+  if(typeof url!=='string'||!/^\.\/media\/[A-Za-z0-9_-]{32}\.m3u8$/.test(url))throw new Error('Référence de lecture invalide.');
+  const source=prefix+url.slice(1);
   loaded=state.mediaVersion;$('emptyVideo').hidden=true;
   if(Hls.isSupported()){
     const player=new Hls({maxBufferLength:30,backBufferLength:30});
     hls=player;player.loadSource(source);player.attachMedia(video);
-    player.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal&&hls===player){loaded=null;player.destroy();hls=null;displayError('Lecture Jellyfin impossible. Vérifie le transcodage et le proxy.');}});
+    player.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal&&hls===player){loaded=null;player.destroy();hls=null;displayError('Lecture vidéo impossible. Réessaie ou contacte l’administrateur.');}});
   } else if(video.canPlayType('application/vnd.apple.mpegurl'))video.src=source;
   else throw new Error('Ce client Discord ne prend pas en charge HLS.');
 }

@@ -7,17 +7,27 @@ export function rewriteManifest(text, base, issue) {
   const origin=base.origin;
   const resolve=(name)=>{
     const target=new URL(name,base);
-    if(target.origin!==origin || target.username || target.password) throw new MediaError('Référence HLS externe refusée');
+    if(target.origin!==origin || target.username || target.password || /%(?:2f|5c|25)|\\/i.test(target.pathname)) throw new MediaError('Référence HLS externe refusée');
     const marker=base.pathname.toLowerCase().indexOf('/videos/');
     const prefix=marker>=0?base.pathname.slice(0,marker+8).toLowerCase():'/videos/';
     const item=base.pathname.slice(prefix.length).split('/')[0].toLowerCase();
     if(!target.pathname.toLowerCase().startsWith(prefix+item+'/')) throw new MediaError('Chemin HLS inattendu');
-    for(const key of [...target.searchParams.keys()]) if(['api_key','apikey','token','x-emby-token'].includes(key.toLowerCase())) target.searchParams.delete(key);
+    for(const key of [...target.searchParams.keys()]) if(['api_key','apikey','token','x-emby-token','access_token','authorization','x-emby-authorization','x-mediabrowser-authorization','x-mediabrowser-token'].includes(key.toLowerCase())) target.searchParams.delete(key);
     return issue(target);
   };
   return text.split(/\r?\n/).map(line=>{
-    if(!line.trim()) return line;
-    if(line.startsWith('#')) return line.replace(/URI="([^"]+)"/g,(_,uri)=>'URI="'+resolve(uri)+'"');
+    line=line.trim();
+    if(!line) return line;
+    if(line.startsWith('#')) {
+      // Drop non-HLS comments, which can contain internal addresses or transcoder paths.
+      if(!/^#(?:EXTM3U|EXTINF:|EXT-X-)/.test(line))return '';
+      if(/^#EXT-X-(?:SESSION-DATA|DEFINE|DATERANGE):/.test(line))return '';
+      if(line.startsWith('#EXTINF:'))line=line.split(',')[0]+',';
+      const rewritten=line.replace(/URI="([^"]+)"/g,(_,uri)=>'URI="'+resolve(uri)+'"');
+      // Fail closed rather than forwarding an unfamiliar tag containing an upstream URL or credential.
+      if(/(?:https?:\/\/|\b(?:api_key|apikey|access_token|x-emby-token|token)=|\bURI=(?!"))/i.test(rewritten))throw new MediaError('Référence HLS non prise en charge');
+      return rewritten;
+    }
     return resolve(line.trim());
   }).join('\n');
 }
@@ -65,6 +75,7 @@ export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
       });
       return res.type('application/vnd.apple.mpegurl').send(rewritten);
     }
+    if(!/^(?:video\/|audio\/|application\/(?:octet-stream|mp4)(?:;|$)|text\/vtt(?:;|$))/i.test(type)){await r.body?.cancel();throw new MediaError('Type de flux inattendu');}
     res.status(r.status).set('Content-Type',type);
     for(const name of ['content-length','content-range','accept-ranges']) {
       if(name==='content-length' && r.headers.has('content-encoding'))continue;

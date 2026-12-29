@@ -1,7 +1,7 @@
 import {
   ActionRowBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,
   StringSelectMenuBuilder,SlashCommandBuilder,PermissionsBitField,escapeMarkdown,
-  ContainerBuilder,TextDisplayBuilder,SectionBuilder,SeparatorBuilder,SeparatorSpacingSize,MessageFlags
+  ContainerBuilder,TextDisplayBuilder,SectionBuilder,SeparatorBuilder,SeparatorSpacingSize,MessageFlags,ThumbnailBuilder
 } from 'discord.js';
 
 export const menuPrefix='mediahub:v1:';
@@ -34,7 +34,7 @@ const musicControls=()=>row(
 export function dashboardCommand() {
   return new SlashCommandBuilder().setName('dashboard').setDescription('Installer le menu Media Hub dans ce salon').setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild).toJSON();
 }
-export function dashboardPayload(config) {
+export function dashboardPayload(config,state={current:null,queue:[],status:'idle'},coverName) {
   const title=escapeMarkdown(config.dashboard?.title||'Media Hub');
   const musicName=escapeMarkdown(config.names?.music||'Navidrome');
   const cinemaName=config.names?.cinema||'Jellyfin';
@@ -50,9 +50,16 @@ export function dashboardPayload(config) {
         button('radio','Aléatoire','🔀')
       ))
       .addSeparatorComponents(separator())
-      .addSectionComponents(new SectionBuilder()
-        .addTextDisplayComponents(text('**Lecteur vocal**\n-# Contrôle la lecture dans ton salon.'))
-        .setButtonAccessory(button('queue','En cours · File','🎵')))
+      .addTextDisplayComponents(text('### En cours de lecture'));
+    const playing=nowPlayingText(state);
+    if(state.current&&coverName)music.addSectionComponents(new SectionBuilder()
+      .addTextDisplayComponents(text(playing))
+      .setThumbnailAccessory(new ThumbnailBuilder().setURL('attachment://'+coverName).setDescription('Pochette du morceau')));
+    else music.addTextDisplayComponents(text(playing));
+    const next=state.queue?.[0];
+    music.addSectionComponents(new SectionBuilder()
+        .addTextDisplayComponents(text(next?'**À suivre** · '+trackLabel(next)+'\n-# '+(state.queueCount??state.queue.length)+' titre(s) en attente.':'-# Aucun titre en attente.'))
+        .setButtonAccessory(button('queue','File d’attente','🎵')))
       .addActionRowComponents(musicControls());
     components.push(music);
   }
@@ -64,7 +71,8 @@ export function dashboardPayload(config) {
       .addTextDisplayComponents(text('-# Lance la séance depuis le chat du salon vocal.'));
     components.push(cinema);
   }
-  components.push(text('-# Les recherches et la file d’attente sont visibles uniquement par toi.'));
+  if(config.music)components.push(text('-# La lecture en cours est visible dans ce salon. Les recherches et la file détaillée restent privées.'));
+  else components.push(text('-# Rejoins un salon vocal pour lancer une séance.'));
   return layout(components);
 }
 export function searchModal(action) {
@@ -88,10 +96,22 @@ export function searchResultPayload(tracks,serviceName='Navidrome',accent=0xC238
 }
 const statusName=state=>({playing:'En lecture',paused:'En pause',autopaused:'En pause',buffering:'Chargement',idle:'En attente'}[state.status]||'En attente');
 const trackLabel=t=>[escapeMarkdown(clean(t.title,100)||'Sans titre'),escapeMarkdown(clean(t.artist,80))].filter(Boolean).join(' — ');
+const seconds=value=>Number.isFinite(value)?Math.max(0,Math.floor(value)):0;
+const time=value=>{const s=seconds(value),h=Math.floor(s/3600),m=Math.floor(s/60)%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0');};
+export function nowPlayingText(state) {
+  const t=state.current;
+  if(!t)return '**⚪ En attente**\nAucun morceau en cours. Rechercher un titre pour commencer.';
+  const duration=seconds(t.duration),position=duration?Math.min(seconds(state.position),duration):seconds(state.position);
+  const filled=duration?Math.floor(position/duration*12):0;
+  const bar=duration?'`'+'━'.repeat(filled)+'─'.repeat(12-filled)+'`  '+time(position)+' / '+time(duration):'Temps écoulé : '+time(position);
+  const status=({playing:'🟢 En lecture',paused:'⏸️ En pause',autopaused:'⏸️ En pause',buffering:'⏳ Chargement'})[state.status]||'⏳ Chargement';
+  const location=state.channelId&&/^\d{17,20}$/.test(state.channelId)?' · <#'+state.channelId+'>':'';
+  return '**'+escapeMarkdown(clean(t.title,100)||'Sans titre')+'**\n'+[t.artist,t.album].map(v=>escapeMarkdown(clean(v,80))).filter(Boolean).join(' · ')+'\n'+status+location+'\n'+bar;
+}
 export function queuePayload(state,config={}) {
   const serviceName=escapeMarkdown(config.names?.music||'Navidrome');
   const card=new ContainerBuilder().setAccentColor(musicColor(config))
-    .addTextDisplayComponents(text('## 🎧 '+serviceName+' · Lecteur\n'+(state.current?'**'+statusName(state)+'**\n'+trackLabel(state.current):'**En attente**\nAucun morceau en cours.')))
+    .addTextDisplayComponents(text('## 🎧 '+serviceName+' · Lecteur\n'+nowPlayingText(state)))
     .addSeparatorComponents(separator())
     .addTextDisplayComponents(text('### File d’attente\n'+(state.queue.length?state.queue.slice(0,10).map((t,index)=>(index+1)+'. '+trackLabel(t)).join('\n')+(state.queue.length>10?'\n-# Et '+(state.queue.length-10)+' autre(s).':''):'Pas de titre en attente.')));
   if(state.current)card.addActionRowComponents(musicControls());

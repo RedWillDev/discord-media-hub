@@ -38,6 +38,7 @@ function mockBot(){
   const b=Object.create(Bot.prototype);
   b.config={guildId:'guild',music:true,cinema:true};
   b.voiceChannel=()=> 'voice';
+  b.client={user:{id:'bot'}};
   b.authorized=async()=>{};
   b.nav={search:async()=>[{id:'test1',title:'Title'}],song:async id=>({id,title:'Track'})};
   b.enqueue=async(u,c,tracks)=>tracks.length;
@@ -68,9 +69,10 @@ test('installation réservée aux gestionnaires, cinéma redirige vers le chat v
   const b=mockBot();
   const disallowed=interaction('chat',null,{commandName:'dashboard',memberPermissions:{has:()=>false}});await b.interaction(disallowed);
   assert.equal(disallowed.messages[0][1].flags,MessageFlags.Ephemeral);
-  const allowed=interaction('chat',null,{commandName:'dashboard',memberPermissions:{has:()=>true}});await b.interaction(allowed);
-  assert.equal(allowed.messages[0][1].components.length,4);
-  assert.equal(allowed.messages[0][1].flags,MessageFlags.IsComponentsV2);
+  let posted;const allowed=interaction('chat',null,{commandName:'dashboard',memberPermissions:{has:()=>true},channel:{isSendable:()=>true,send:async payload=>{posted=payload;return {id:'message'};}}});await b.interaction(allowed);
+  assert.equal(posted.components.length,4);
+  assert.equal(posted.flags,MessageFlags.IsComponentsV2);
+  assert.equal(allowed.messages[0][1].flags,MessageFlags.Ephemeral);
   const cinema=interaction('button',menuPrefix+'cinema');await b.interaction(cinema);
   assert.match(cinema.messages[0][1].content,/\/cinema/);
 });
@@ -92,4 +94,22 @@ test('panneau coloré et lecteur avec vrais titres et commandes',()=>{
   assert.equal(payload.flags,MessageFlags.IsComponentsV2);
   const json=JSON.stringify(payload.components[0].toJSON());
   assert.match(json,/Current/);assert.match(json,/Next/);assert.match(json,/mediahub:v1:pause/);
+});
+
+
+test('lecteur public : progression, pause, pochette et prochain morceau',()=>{
+  const state={current:{id:'test',title:'Titre test',artist:'Artiste test',album:'Album test',duration:240},position:65,status:'playing',channelId:'123456789012345678',queue:[{title:'Suivant'}],queueCount:8};
+  const config={music:true,cinema:true};
+  const components=dashboardPayload(config,state,'redify-cover.jpg').components.map(c=>c.toJSON());
+  const serialized=JSON.stringify(components);
+  for(const label of ['Titre test','Artiste test','Album test','1:05 / 4:00','En lecture','Suivant','8 titre','attachment://redify-cover.jpg','<#123456789012345678>'])assert.ok(serialized.includes(label),label);
+  const flattened=components.flatMap(function flatten(c){return [c,...(c.components||[]).flatMap(flatten),...(c.accessory?[c.accessory]:[])];});
+  assert.ok(flattened.length<=40);
+  assert.ok(JSON.stringify(dashboardPayload(config,{...state,status:'paused'})).includes('En pause'));
+  assert.ok(JSON.stringify(dashboardPayload(config,{...state,current:null,queue:[],status:'idle'})).includes('Aucun morceau en cours'));
+});
+test('snapshot utilise le temps de lecture réel de la ressource et non une horloge murale',()=>{
+  const b=mockBot();b.music={channel:'voice',current:{title:'Test'},queue:[{title:'Next'}],player:{state:{status:'paused',resource:{playbackDuration:45000}}}};
+  assert.equal(b.snapshot('voice').position,45);assert.equal(b.snapshot('voice').queueCount,1);
+  assert.equal(b.snapshot('other').current,null);
 });

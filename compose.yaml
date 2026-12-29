@@ -10,6 +10,8 @@ services:
       - "3000"
     networks:
       - media
+    volumes:
+      - dashboard-data:/app/data
     init: true
     security_opt:
       - no-new-privileges:true
@@ -19,3 +21,5 @@ networks:
   media:
     external: true
     name: ${MEDIA_NETWORK:-swag}
+volumes:
+  dashboard-data:

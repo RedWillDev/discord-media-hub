@@ -16,7 +16,7 @@ try {
   const {app,close}=createApp({config,bot,jellyfin,navidrome});
   const server=app.listen(config.port,'0.0.0.0',()=>console.log('Media Hub prêt sur le port '+config.port));
   server.on('error',error=>{console.error('Démarrage impossible :',startupDiagnostic('serveur HTTP',error));process.exit(1);});
-  function shutDown(){close();bot.stop();bot.client.destroy();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),5000).unref();}
+  function shutDown(){close();bot.liveDashboard.close();bot.stop();bot.client.destroy();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),5000).unref();}
   process.on('SIGINT',shutDown);process.on('SIGTERM',shutDown);
 } catch(error) {
   console.error('Démarrage impossible :',startupDiagnostic(stage==='connexion Discord'?(bot?.startupStage||stage):stage,error));

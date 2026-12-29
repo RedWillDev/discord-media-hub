@@ -3,6 +3,7 @@ import {joinVoiceChannel,createAudioPlayer,createAudioResource,AudioPlayerStatus
 import {spawn} from 'node:child_process';
 import {Readable} from 'node:stream';
 import {StartupError} from './startup.js';
+import {LiveDashboard} from './live-dashboard.js';
 import {dashboardCommand,dashboardPayload,menuPrefix,menuActions,queryActions,searchModal,searchResultPayload,queueText,queuePayload} from './dashboard.js';
 
 function fail(message,status=400) {return Object.assign(new Error(message),{status});}
@@ -16,6 +17,7 @@ export class Bot {
     this.config=config;this.nav=navidrome;
     this.client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildVoiceStates]});
     this.music=null;
+    this.liveDashboard=new LiveDashboard({config,nav:navidrome,snapshot:()=>this.snapshot(this.music?.channel)});
     this.client.on(Events.InteractionCreate,i=>this.interaction(i));
     this.client.on(Events.VoiceStateUpdate,(oldState,newState)=>{
       const m=this.music;
@@ -46,6 +48,7 @@ export class Bot {
     console.log('Serveur trouvé. Enregistrement des commandes…');
     await guild.commands.set(cmds);
     console.log('Bot connecté ; commandes enregistrées.');
+    await this.liveDashboard.start(this.client);
   }
   async authorized(user,channel) {
     const guild=this.client.guilds.cache.get(this.config.guildId);
@@ -66,8 +69,9 @@ export class Bot {
   }
   snapshot(channel) {
     const m=this.music;
-    if(!m||m.channel!==channel)return {current:null,queue:[],status:'idle'};
-    return {current:m.current,queue:m.queue.slice(0,30),status:m.player.state.status};
+    if(!m||m.channel!==channel)return {current:null,queue:[],status:'idle',position:0,queueCount:0};
+    const state=m.player.state;
+    return {current:m.current,queue:m.queue.slice(0,30),queueCount:m.queue.length,status:m.current&&state.status==='idle'?'buffering':state.status,position:Math.max(0,(state.resource?.playbackDuration||0)/1000),channelId:m.channel};
   }
   async enqueue(user,channel,tracks) {
     const voice=await this.authorized(user,channel);
@@ -82,6 +86,7 @@ export class Bot {
       const m={channel,connection,player,queue:[],current:null,job:null,busy:false,closed:false};
       this.music=m;
       connection.subscribe(player);
+      player.on('stateChange',()=>this.liveDashboard?.request());
       player.on(AudioPlayerStatus.Idle,()=>{if(m.current){this.cleanupJob(m);m.current=null;}void this.advance(m);});
       player.on('error',()=>{console.warn('Erreur de lecture audio.');this.cleanupJob(m);m.current=null;void this.advance(m);});
       connection.on('error',()=>{if(this.music===m)this.stop();});
@@ -94,6 +99,7 @@ export class Bot {
     if(m.queue.length+tracks.length>200)throw fail('File pleine (200 titres maximum).');
     m.queue.push(...tracks);
     void this.advance(m);
+    this.liveDashboard?.request();
     return tracks.length;
   }
   cleanupJob(m) {
@@ -103,7 +109,7 @@ export class Bot {
   async advance(m) {
     if(this.music!==m||m.closed||m.busy||m.current||!m.queue.length)return;
     m.busy=true;
-    const track=m.queue.shift();m.current=track;
+    const track=m.queue.shift();m.current=track;this.liveDashboard?.request();
     const abort=new AbortController();const job={abort};m.job=job;
     try {
       const timeout=setTimeout(()=>abort.abort(),20000);
@@ -120,13 +126,14 @@ export class Bot {
       input.pipe(ffmpeg.stdin);
       m.player.play(createAudioResource(ffmpeg.stdout,{inputType:StreamType.OggOpus}));
     } catch {if(m.job===job){this.cleanupJob(m);m.current=null;console.warn('Morceau indisponible.');}}
-    finally {m.busy=false;if(!m.current)void this.advance(m);}
+    finally {m.busy=false;if(!m.current)void this.advance(m);this.liveDashboard?.request();}
   }
   stop() {
     const m=this.music;if(!m)return;
     this.music=null;m.closed=true;this.cleanupJob(m);m.current=null;m.queue=[];
     m.player.stop(true);
     if(m.connection.state.status!==VoiceConnectionStatus.Destroyed)m.connection.destroy();
+    this.liveDashboard?.request();
   }
   async control(user,channel,action) {
     await this.authorized(user,channel);
@@ -137,15 +144,21 @@ export class Bot {
     else if(action==='resume')m.player.unpause();
     else if(action==='skip'){this.cleanupJob(m);m.current=null;m.player.stop(true);void this.advance(m);}
     else throw fail('Action inconnue.');
+    this.liveDashboard?.request();
   }
   async postDashboard(i) {
     if(!i.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild))throw fail('Seule une personne pouvant gérer le serveur peut installer ce menu.',403);
-    await i.reply(dashboardPayload(this.config));
+    if(!i.channel?.isSendable())throw fail('Choisis un salon textuel où le bot peut envoyer des messages.');
+    await i.deferReply({flags:MessageFlags.Ephemeral});
+    const message=await i.channel.send(dashboardPayload(this.config,this.snapshot(this.music?.channel)));
+    if(this.config.music)this.liveDashboard?.register(message);
+    await i.editReply({content:'Panneau installé. Tu peux épingler le message dans ce salon.',allowedMentions:{parse:[]}});
   }
   async menuInteraction(i,channel) {
     const action=i.customId.slice(menuPrefix.length);
     if(i.isButton()) {
       if(!menuActions.has(action))return;
+      this.liveDashboard?.adopt(i.message,this.client.user?.id);
       if(action==='cinema') {
         if(!this.config.cinema)throw fail('Le module cinéma est désactivé.',404);
         await this.authorized(i.user.id,channel);

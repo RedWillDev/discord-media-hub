@@ -1,6 +1,6 @@
 services:
   discord-media-hub:
-    image: ${MEDIA_HUB_IMAGE:-ghcr.io/redwilldev/discord-media-hub:0.1.4}
+    image: ${MEDIA_HUB_IMAGE:-ghcr.io/redwilldev/discord-media-hub:0.1.5}
     container_name: discord-media-hub
     restart: unless-stopped
     env_file: .env
@@ -10,6 +10,8 @@ services:
       - "3000"
     networks:
       - media
+    volumes:
+      - dashboard-data:/app/data
     init: true
     security_opt:
       - no-new-privileges:true
@@ -19,3 +21,5 @@ networks:
   media:
     external: true
     name: ${MEDIA_NETWORK:-swag}
+volumes:
+  dashboard-data:

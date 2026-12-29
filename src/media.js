@@ -39,7 +39,7 @@ export class Navidrome {
     return (data.searchResult3?.song || []).map(this.track);
   }
   track(s) {
-    return {id:validateId(s.id), title:String(s.title||'Sans titre'), artist:String(s.artist||''), album:String(s.album||''), duration:Number(s.duration||0)};
+    return {id:validateId(s.id), title:String(s.title||'Sans titre'), artist:String(s.artist||''), album:String(s.album||''), duration:Number(s.duration||0), ...(typeof s.coverArt==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(s.coverArt)?{coverArt:s.coverArt}:{})};
   }
   async album(query) {
     const data=await this.json('search3',{query,songCount:'0',artistCount:'0',albumCount:'1'});
@@ -58,6 +58,20 @@ export class Navidrome {
   }
   async song(id) {
     return this.track((await this.json('getSong',{id:validateId(id)})).song);
+  }
+  async cover(track) {
+    const id=track.coverArt||validateId(track.id);
+    if(!/^[a-zA-Z0-9_-]{1,128}$/.test(id))return null;
+    const r=await fetchChecked(this.endpoint('getCoverArt',{id,size:'320'}),{signal:AbortSignal.timeout(5000)},this.fetcher);
+    const mime=r.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+    const extension=({'image/jpeg':'jpg','image/png':'png','image/webp':'webp'})[mime];
+    if(!extension||!r.body){await r.body?.cancel();return null;}
+    const max=1024*1024;if(Number(r.headers.get('content-length'))>max){await r.body.cancel();return null;}
+    const reader=r.body.getReader(),chunks=[];let total=0;
+    try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>max){await reader.cancel();return null;}chunks.push(Buffer.from(value));}}finally{reader.releaseLock();}
+    const attachment=Buffer.concat(chunks);
+    const valid=extension==='jpg'?attachment[0]===0xff&&attachment[1]===0xd8:extension==='png'?attachment.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):attachment.toString('ascii',0,4)==='RIFF'&&attachment.toString('ascii',8,12)==='WEBP';
+    return valid?{attachment,name:'redify-cover.'+extension}:null;
   }
   async stream(id, signal) {
     return fetchChecked(this.endpoint('stream',{id:validateId(id),format:'raw'}),{signal},this.fetcher);

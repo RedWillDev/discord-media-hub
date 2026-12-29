@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.1.4 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.1.5 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.4` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.5` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -32,7 +32,7 @@ Si tu as cloné ce dépôt plutôt que téléchargé les assets, utilise `docker
 2. Onglet **Bot** : crée/récupère le token et garde-le uniquement sur ton serveur. Aucun intent privilégié nécessaire.
 3. **General Information** : copie l'Application ID.
 4. **OAuth2** : récupère le Client Secret. Il est nécessaire pour le cinéma, pas pour un bot musique seul.
-5. **Installation** : autorise Guild Install, avec les scopes `bot` et `applications.commands`. Permissions : View Channels, Connect, Speak, Send Messages. Ne donne pas Administrator. Utilise le lien d'installation pour ajouter le bot au serveur de ton choix.
+5. **Installation** : autorise Guild Install, avec les scopes `bot` et `applications.commands`. Permissions : View Channels, Connect, Speak, Send Messages, Read Message History (pour retrouver le panneau), Attach Files (pour les pochettes, facultatif). Ne donne pas Administrator. Utilise le lien d'installation pour ajouter le bot au serveur de ton choix.
 6. Active le mode développeur de Discord (Paramètres utilisateur → Avancé), puis copie l'identifiant de ton serveur. Recommandé : crée un rôle « Media Hub », attribue-le aux utilisateurs autorisés, puis copie l'identifiant du rôle.
 7. Si tu veux le cinéma, active les **Activities** dans les paramètres de l'application (Enable Activities). Dans **URL Mappings**, associe le préfixe `/` à `discord-media-hub.ton-domaine.fr` (sans `https://`). Pour les premiers tests, utilise les paramètres de développement/test de l'Activity et invite tes testeurs selon les restrictions du portail.
 
@@ -101,7 +101,7 @@ Le nom et les couleurs sont facultatifs. Après modification, redéploie le cont
 
 ## Installer le menu dans Discord
 
-Crée un salon textuel (par exemple **#media-hub**), puis lance **`/dashboard`** avec un compte qui peut gérer le serveur. Le bot poste un panneau permanent avec recherche de titres (jusqu'à cinq à la fois), ajout d'albums et playlists, aléatoire, file d'attente et contrôles. Les résultats et la file sont visibles uniquement par la personne qui clique. Les boutons continuent de fonctionner après un redémarrage du conteneur. Tu peux épingler le message dans le salon. Une nouvelle exécution de la commande poste un nouveau panneau.
+Crée un salon textuel (par exemple **#media-hub**), puis lance **`/dashboard`** avec un compte qui peut gérer le serveur. Le bot poste un panneau permanent avec recherche de titres (jusqu'à cinq à la fois), ajout d'albums et playlists, aléatoire, file d'attente et contrôles. Le lecteur public affiche automatiquement le titre, l’artiste, l’album, la pochette si disponible, le salon vocal, le temps écoulé, la durée et le prochain titre. La progression se rafraîchit toutes les dix secondes environ ; les changements de lecture sont actualisés plus rapidement. Les résultats et la file détaillée restent privés. Réserve le salon textuel aux personnes autorisées à voir tes médias. Tu peux épingler le message. Une nouvelle exécution de `/dashboard` crée un nouveau panneau qui devient le seul panneau actualisé automatiquement. Le volume `dashboard-data:/app/data` des fichiers Compose conserve son identifiant entre redéploiements. Sans ce volume, clique sur un bouton du panneau après recréation du conteneur pour le réactiver, ou relance `/dashboard`. Le bot doit pouvoir lire l’historique pour restaurer le panneau et joindre des fichiers pour afficher les pochettes.
 
 Le bouton Cinéma indique le chat du salon vocal où lancer `/cinema`. Le partage du lecteur vidéo via l'Activity nécessite toujours sa configuration HTTPS. Les permissions et le rôle optionnel configurés sur le bot restent appliqués aux actions du menu.
 

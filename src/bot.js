@@ -3,7 +3,7 @@ import {joinVoiceChannel,createAudioPlayer,createAudioResource,AudioPlayerStatus
 import {spawn} from 'node:child_process';
 import {Readable} from 'node:stream';
 import {StartupError} from './startup.js';
-import {dashboardCommand,dashboardPayload,menuPrefix,menuActions,queryActions,searchModal,searchResultPayload,queueText} from './dashboard.js';
+import {dashboardCommand,dashboardPayload,menuPrefix,menuActions,queryActions,searchModal,searchResultPayload,queueText,queuePayload} from './dashboard.js';
 
 function fail(message,status=400) {return Object.assign(new Error(message),{status});}
 function command(name,description,option) {
@@ -159,7 +159,7 @@ export class Bot {
       }
       await i.deferReply({flags:MessageFlags.Ephemeral});
       await this.authorized(i.user.id,channel);
-      if(action==='queue')return i.editReply({content:queueText(this.snapshot(channel)),allowedMentions:{parse:[]}});
+      if(action==='queue')return i.editReply(queuePayload(this.snapshot(channel),this.config));
       if(action==='radio') {
         const n=await this.enqueue(i.user.id,channel,await this.nav.random());
         return i.editReply({content:n+' titre(s) aléatoire(s) ajouté(s).',allowedMentions:{parse:[]}});
@@ -174,7 +174,7 @@ export class Bot {
       await this.authorized(i.user.id,channel);
       const query=i.fields.getTextInputValue('query').trim().slice(0,120);
       if(!query)throw fail('Saisis un titre, un artiste ou un nom.');
-      if(kind==='search')return i.editReply(searchResultPayload(await this.nav.search(query),this.config.names?.music));
+      if(kind==='search')return i.editReply(searchResultPayload(await this.nav.search(query),this.config.names?.music,this.config.dashboard?.musicColor));
       const tracks=kind==='album'?await this.nav.album(query):await this.nav.playlist(query);
       const n=await this.enqueue(i.user.id,channel,tracks);
       return i.editReply({content:n+' titre(s) ajouté(s).',allowedMentions:{parse:[]}});

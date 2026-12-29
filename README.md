@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.1.3 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.1.4 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.3` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.4` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -85,6 +85,19 @@ environment:
 ```
 
 Sans ces variables, les noms d'origine Jellyfin et Navidrome s'affichent. Relance le conteneur après modification et exécute à nouveau `/dashboard` pour poster le panneau avec les nouveaux noms. Tu peux supprimer l'ancien panneau depuis Discord.
+
+## Apparence du panneau Discord
+
+Le panneau utilise les composants Discord V2 : cartes à accents colorés, boutons regroupés, résultats de recherche et file d’attente en cartes privées. Tu peux conserver le thème par défaut ou personnaliser ces valeurs :
+
+```yaml
+environment:
+  DASHBOARD_NAME: "Red Hub"
+  NAVIDROME_COLOR: "#C23868"
+  JELLYFIN_COLOR: "#E5484D"
+```
+
+Le nom et les couleurs sont facultatifs. Après modification, redéploie le conteneur et relance `/dashboard` pour poster le nouveau design. Aucun droit Embed Links supplémentaire n'est requis pour les composants V2.
 
 ## Installer le menu dans Discord
 

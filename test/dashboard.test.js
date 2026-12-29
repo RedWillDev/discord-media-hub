@@ -1,22 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PermissionsBitField,MessageFlags} from 'discord.js';
-import {dashboardCommand,dashboardPayload,searchModal,searchResultPayload,queueText,menuPrefix} from '../src/dashboard.js';
+import {dashboardCommand,dashboardPayload,searchModal,searchResultPayload,queueText,queuePayload,menuPrefix} from '../src/dashboard.js';
 import {Bot} from '../src/bot.js';
 test('menu Discord respecte les limites des composants et les modules activés',()=>{
   const all=dashboardPayload({music:true,cinema:true});
-  assert.equal(all.components.length,3);
-  assert.deepEqual(all.components.map(r=>r.toJSON().components.length),[4,5,1]);
-  assert.ok(all.components.flatMap(r=>r.toJSON().components).every(b=>b.custom_id.startsWith(menuPrefix)));
-  assert.equal(dashboardPayload({music:false,cinema:true}).components.length,1);
-  assert.equal(dashboardPayload({music:true,cinema:false}).components.length,2);
+  assert.equal(all.flags,MessageFlags.IsComponentsV2);
+  assert.equal(all.content,undefined);
+  const json=all.components.map(c=>c.toJSON());
+  assert.deepEqual(json.map(c=>c.type),[10,17,17,10]);
+  assert.equal(json[1].accent_color,0xC23868);
+  assert.equal(json[2].accent_color,0xE5484D);
+  const flatten=components=>components.flatMap(c=>[c,...flatten(c.components||[]),...(c.accessory?[c.accessory]:[])]);
+  const allComponents=flatten(json);
+  assert.ok(allComponents.length<=40);
+  const buttons=allComponents.filter(c=>c.type===2);
+  assert.equal(buttons.length,10);
+  assert.ok(buttons.every(b=>b.custom_id.startsWith(menuPrefix)));
+  assert.equal(new Set(buttons.map(b=>b.custom_id)).size,buttons.length);
+  assert.equal(dashboardPayload({music:false,cinema:true}).components.length,3);
+  assert.equal(dashboardPayload({music:true,cinema:false}).components.length,3);
   assert.equal(dashboardCommand().default_member_permissions,PermissionsBitField.Flags.ManageGuild.toString());
 });
 test('recherche et sélection bornées, sans doublons',()=>{
   assert.equal(searchModal('search').toJSON().custom_id,menuPrefix+'query:search');
   const tracks=Array.from({length:25},(_,i)=>({id:String(i),title:'x'.repeat(150),artist:'Artiste'}));
   const result=searchResultPayload([...tracks,tracks[0]]);
-  const select=result.components[0].toJSON().components[0];
+  const select=result.components[0].toJSON().components[1].components[0];
+  assert.equal(result.flags,MessageFlags.IsComponentsV2);
   assert.equal(select.options.length,20);
   assert.equal(select.max_values,5);
   assert.ok(select.options.every(o=>o.label.length<=100));
@@ -58,13 +69,27 @@ test('installation réservée aux gestionnaires, cinéma redirige vers le chat v
   const disallowed=interaction('chat',null,{commandName:'dashboard',memberPermissions:{has:()=>false}});await b.interaction(disallowed);
   assert.equal(disallowed.messages[0][1].flags,MessageFlags.Ephemeral);
   const allowed=interaction('chat',null,{commandName:'dashboard',memberPermissions:{has:()=>true}});await b.interaction(allowed);
-  assert.equal(allowed.messages[0][1].components.length,3);
+  assert.equal(allowed.messages[0][1].components.length,4);
+  assert.equal(allowed.messages[0][1].flags,MessageFlags.IsComponentsV2);
   const cinema=interaction('button',menuPrefix+'cinema');await b.interaction(cinema);
   assert.match(cinema.messages[0][1].content,/\/cinema/);
 });
 test('noms personnalisés dans le menu et les résultats',()=>{
   const payload=dashboardPayload({music:true,cinema:true,names:{music:'Redify',cinema:'RedFlix'}});
-  assert.match(payload.content,/Redify/);assert.match(payload.content,/RedFlix/);
-  assert.equal(payload.components[2].toJSON().components[0].label,'Ouvrir RedFlix');
-  assert.match(searchResultPayload([{id:'test1',title:'Title'}],'Redify').content,/Redify/);
+  const json=JSON.stringify(payload.components.map(c=>c.toJSON()));
+  assert.match(json,/Redify/);assert.match(json,/RedFlix/);
+  assert.equal(payload.components[2].toJSON().components[0].accessory.label,'Ouvrir');
+  assert.match(JSON.stringify(searchResultPayload([{id:'test1',title:'Title'}],'Redify').components[0].toJSON()),/Redify/);
+});
+
+test('panneau coloré et lecteur avec vrais titres et commandes',()=>{
+  const config={music:true,cinema:true,names:{music:'Redify',cinema:'RedFlix'},dashboard:{title:'Red Hub',musicColor:0x123456,cinemaColor:0x654321}};
+  const parts=dashboardPayload(config).components.map(c=>c.toJSON());
+  assert.match(parts[0].content,/Red Hub/);
+  assert.equal(parts[1].accent_color,0x123456);
+  assert.equal(parts[2].accent_color,0x654321);
+  const payload=queuePayload({status:'playing',current:{title:'Current',artist:'Artist'},queue:[{title:'Next',artist:'Artist'}]},config);
+  assert.equal(payload.flags,MessageFlags.IsComponentsV2);
+  const json=JSON.stringify(payload.components[0].toJSON());
+  assert.match(json,/Current/);assert.match(json,/Next/);assert.match(json,/mediahub:v1:pause/);
 });

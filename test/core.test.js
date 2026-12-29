@@ -107,3 +107,10 @@ test('noms personnalisés, valeurs par défaut et limite de longueur',()=>{
   assert.deepEqual(readConfig({...base,NAVIDROME_NAME:' Redify ',JELLYFIN_NAME:'RedFlix'}).names,{music:'Redify',cinema:'RedFlix'});
   assert.equal(readConfig({...base,NAVIDROME_NAME:'x'.repeat(60)}).names.music.length,40);
 });
+
+test('thème Discord facultatif avec couleurs personnalisées',()=>{
+  const base={ENABLE_CINEMA:'false',DISCORD_TOKEN:'fake',DISCORD_CLIENT_ID:'123456789012345678',DISCORD_GUILD_ID:'456789012345678901',NAVIDROME_URL:'http://navidrome:4533',NAVIDROME_API_KEY:'fake'};
+  assert.deepEqual(readConfig(base).dashboard,{title:'Media Hub',musicColor:0xC23868,cinemaColor:0xE5484D});
+  assert.deepEqual(readConfig({...base,DASHBOARD_NAME:'Red Hub',NAVIDROME_COLOR:'#123456',JELLYFIN_COLOR:'654321'}).dashboard,{title:'Red Hub',musicColor:0x123456,cinemaColor:0x654321});
+  assert.throws(()=>readConfig({...base,NAVIDROME_COLOR:'oops'}),/NAVIDROME_COLOR/);
+});

@@ -31,6 +31,13 @@ export function readConfig(env = process.env) {
     return result||fallback;
   }
   const names={cinema:displayName('JELLYFIN_NAME','Jellyfin'),music:displayName('NAVIDROME_NAME','Navidrome')};
+  function accent(key,fallback) {
+    const raw=env[key]?.trim();
+    if(!raw)return fallback;
+    if(!/^#?[0-9a-fA-F]{6}$/.test(raw))fail(key+' doit être une couleur hexadécimale à six chiffres, par exemple "#E5484D".');
+    return Number.parseInt(raw.replace(/^#/,''),16);
+  }
+  const dashboard={title:displayName('DASHBOARD_NAME','Media Hub'),musicColor:accent('NAVIDROME_COLOR',0xC23868),cinemaColor:accent('JELLYFIN_COLOR',0xE5484D)};
   const token=required('DISCORD_TOKEN');
   const clientId=snowflake('DISCORD_CLIENT_ID');
   const guildId=snowflake('DISCORD_GUILD_ID');
@@ -39,5 +46,5 @@ export function readConfig(env = process.env) {
   const jellyfin=cinema?{url:url('JELLYFIN_URL'),username:required('JELLYFIN_USER'),password:required('JELLYFIN_PASSWORD'),maxBitrate:bitrate}:null;
   const navidrome=music?{url:url('NAVIDROME_URL'),apiKey:env.NAVIDROME_API_KEY?.trim(),username:env.NAVIDROME_USER?.trim(),password:env.NAVIDROME_PASSWORD}:null;
   if(navidrome&&!navidrome.apiKey&&(!navidrome.username||!navidrome.password))fail('Navidrome : renseigne NAVIDROME_API_KEY ou NAVIDROME_USER et NAVIDROME_PASSWORD.');
-  return {token,clientId,guildId,secret,roleId,port,cinema,music,names,jellyfin,navidrome};
+  return {token,clientId,guildId,secret,roleId,port,cinema,music,names,dashboard,jellyfin,navidrome};
 }

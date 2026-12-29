@@ -30,6 +30,13 @@ test('choix locaux par spectateur, VTT privé par ticket, vidéo inchangée pour
   const host=await login();identity='guest';const guest=await login();
   const state=await (await call('/api/room/select',{id:'abc'},host)).json();const mediaVersion=state.mediaVersion;
   assert.equal((await call('/api/room/control',{action:'play'},guest)).status,403);
+  assert.equal(state.autoplayPending,true);assert.equal(state.playing,false);
+  assert.equal((await call('/api/room/ready',{mediaVersion},guest)).status,403);
+  assert.equal((await call('/api/room/ready',{mediaVersion:'old'},host)).status,409);
+  const ready=await (await call('/api/room/ready',{mediaVersion},host)).json();
+  assert.equal(ready.playing,true);assert.equal(ready.autoplayPending,false);
+  const joined=await (await call('/api/room',undefined,guest)).json();assert.equal(joined.playing,true);assert.equal(joined.mediaVersion,mediaVersion);
+
   const tracks=await (await call('/api/room/tracks?mediaVersion='+mediaVersion,undefined,guest)).json();assert.equal(tracks.subtitles.length,2);
   assert.equal((await call('/api/room/stream',{mediaVersion,audioIndex:'2'},guest)).status,400);
   const original=await (await call('/api/room/stream',{mediaVersion},host)).json();

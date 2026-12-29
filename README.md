@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.1.8 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.1.9 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, le transcodage et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.8` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.9` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -146,7 +146,7 @@ docker exec swag nginx -s reload
 
 4. Vérifie `https://discord-media-hub.ton-domaine.fr/healthz` : la réponse doit ressembler à `{"ok":true,"discord":true}`. L'adresse racine hors Discord explique comment ouvrir l'Activity. Elle ne donne accès à aucun média sans session Discord.
 5. Rejoins un vocal, ouvre le chat associé et lance `/cinema`. Sinon, sélectionne l'Activity Media Hub dans le lanceur d'Activités. Les autres personnes autorisées rejoignent l'Activity.
-6. Choisis une vidéo, puis « Activer le lecteur ». Chaque spectateur doit activer son lecteur une fois pour lever les restrictions de lecture automatique. Le premier participant est l'organisateur et contrôle la sélection, la lecture et le déplacement. Si l'organisateur quitte le vocal, un autre participant peut prendre la main.
+6. Choisis un film ou un épisode : la séance démarre automatiquement dès que le lecteur de l’organisateur dispose des premières images. Les spectateurs rejoignent la lecture synchronisée sans bouton d’activation. Si Discord bloque la lecture avec le son, le lecteur essaie automatiquement en muet et propose « Activer le son ». Si même la lecture muette est bloquée, un clic reste nécessaire dans ce client. Le volume et ton choix de couper le son sont mémorisés localement. Le premier participant est l'organisateur et contrôle la sélection, la lecture et le déplacement. Si l'organisateur quitte le vocal, un autre participant peut prendre la main.
 
 Le backend sert les manifests et segments HLS via des références temporaires relatives au proxy de l’Activity ; aucune clé d'accès, aucun chemin de fichier ni URL originale Jellyfin n'est envoyé volontairement au navigateur. Les commentaires et métadonnées HLS superflus sont filtrés, ainsi que les références hors de la vidéo choisie. Le dashboard Discord ne publie pas de lien externe. L'Activity nécessite cependant une adresse HTTPS accessible par Discord : son domaine et les URL temporaires du proxy peuvent être découverts. Utilise un domaine dédié au Media Hub et une adresse Jellyfin interne si tu souhaites garder ton domaine Jellyfin privé. Ce mécanisme n'est pas un DRM et ne garantit pas qu'un spectateur autorisé ne pourra jamais examiner ou partager ses requêtes de lecture. Le contrôle vérifie que l'utilisateur reste dans le vocal autorisé. Limite de 200 sessions actives ; les sessions, files d'attente et séances sont en mémoire et réinitialisées lors du redémarrage du conteneur.
 

@@ -73,6 +73,11 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
     rooms.select(s.channel,s.user,item);
     res.json(rooms.snapshot(s.channel,s.user));
   });
+  app.post('/api/room/ready',auth,(req,res)=>{
+    const s=req.session;
+    rooms.ready(s.channel,s.user,req.body?.mediaVersion);
+    res.json(rooms.snapshot(s.channel,s.user));
+  });
   app.post('/api/room/control',auth,(req,res)=>{
     const s=req.session;
     rooms.control(s.channel,s.user,req.body?.action,req.body?.position);

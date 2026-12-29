@@ -4,7 +4,7 @@ export const positionAt = (state, now=Date.now()) => Math.max(0, Math.min(state.
 export class Rooms {
   constructor(now=Date.now) { this.now=now; this.rooms=new Map(); }
   get(channel) {
-    if(!this.rooms.has(channel)) this.rooms.set(channel,{host:null,item:null,position:0,playing:false,updatedAt:this.now(),revision:0,mediaVersion:null});
+    if(!this.rooms.has(channel)) this.rooms.set(channel,{host:null,item:null,position:0,playing:false,autoplayPending:false,updatedAt:this.now(),revision:0,mediaVersion:null});
     return this.rooms.get(channel);
   }
   claim(channel,user,hostPresent) {
@@ -18,7 +18,15 @@ export class Rooms {
   select(channel,user,item) {
     this.assertHost(channel,user);
     const r=this.get(channel);
-    Object.assign(r,{item,position:0,playing:false,updatedAt:this.now(),revision:r.revision+1,mediaVersion:randomBytes(12).toString('hex')});
+    Object.assign(r,{item,position:0,playing:false,autoplayPending:true,updatedAt:this.now(),revision:r.revision+1,mediaVersion:randomBytes(12).toString('hex')});
+    return r;
+  }
+  ready(channel,user,mediaVersion) {
+    this.assertHost(channel,user);
+    const r=this.get(channel);
+    if(!r.item||r.mediaVersion!==mediaVersion)throw Object.assign(new Error('Vidéo modifiée.'),{status:409});
+    if(!r.autoplayPending)return r;
+    Object.assign(r,{playing:true,autoplayPending:false,updatedAt:this.now(),revision:r.revision+1});
     return r;
   }
   control(channel,user,action,position) {
@@ -28,14 +36,16 @@ export class Rooms {
     if(action==='seek') {
       if(!Number.isFinite(position)||position<0) throw Object.assign(new Error('Position invalide.'),{status:400});
       next=Math.min(position,r.item.duration||position);
-    } else if(action==='play') r.playing=true;
-    else if(action==='pause') r.playing=false;
+    } else if(action==='play'){if(r.item.duration>0&&next>=r.item.duration)next=0;r.playing=true;r.autoplayPending=false;}
+    else if(action==='pause'){r.playing=false;r.autoplayPending=false;}
     else throw Object.assign(new Error('Action inconnue.'),{status:400});
     Object.assign(r,{position:next,updatedAt:now,revision:r.revision+1});
     return r;
   }
   snapshot(channel,user) {
     const r=this.get(channel);
-    return {item:r.item,host:r.host,canControl:r.host===user,playing:r.playing,position:positionAt(r,this.now()),revision:r.revision,mediaVersion:r.mediaVersion};
+    const position=positionAt(r,this.now());
+    if(r.playing&&r.item?.duration>0&&position>=r.item.duration){Object.assign(r,{position,playing:false,autoplayPending:false,updatedAt:this.now(),revision:r.revision+1});}
+    return {item:r.item,host:r.host,canControl:r.host===user,playing:r.playing,autoplayPending:r.autoplayPending,position,revision:r.revision,mediaVersion:r.mediaVersion};
   }
 }

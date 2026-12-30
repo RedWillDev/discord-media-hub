@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {DmScheduler,nextOccurrence} from '../src/dm-scheduler.js';
+import {createApp} from '../src/server.js';
+import {AccessPolicy} from '../src/access-policy.js';
+import {Bot} from '../src/bot.js';
+const owner='111111111111111111',recipient='222222222222222222',guest='333333333333333333',guild='444444444444444444',channel='555555555555555555';
+const minute=60000,base=Date.parse('2027-01-03T08:00:00Z');
+const input=(overrides={})=>({action:'create',recipientId:recipient,message:'N’oublie pas le rendez-vous !',nextAt:base+minute,timeZone:'Europe/Paris',repeat:'once',consent:true,...overrides});
+const job=s=>s.snapshot().jobs[0];
+test('Programmation persistante : un seul envoi à l’heure, aucun doublon après redémarrage',async t=>{
+  const dir=mkdtempSync(join(process.cwd(),'test-dm-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const path=join(dir,'dm.json');let now=base,calls=[];
+  const options={path,clock:()=>now,send:async(...a)=>calls.push(a)};
+  let s=new DmScheduler(options);s.change(input());await s.tick();assert.equal(calls.length,0);
+  s=new DmScheduler(options);now+=minute;await Promise.all([s.tick(),s.tick(),s.tick()]);
+  assert.equal(calls.length,1);assert.deepEqual(calls[0].slice(0,2),[recipient,input().message]);assert.match(calls[0][2],/^[a-f0-9]{24}$/);
+  assert.equal(job(s).last.status,'sent');assert.equal(job(s).state,'completed');
+  s=new DmScheduler(options);now+=minute;await s.tick();assert.equal(calls.length,1);
+});
+test('Répétition quotidienne et hebdomadaire : même heure locale malgré DST, occurrence inexistante ignorée',()=>{
+  const daily={nextAt:Date.parse('2027-03-27T01:30:00Z'),timeZone:'Europe/Paris',repeat:'daily'};
+  assert.equal(nextOccurrence(daily,daily.nextAt),Date.parse('2027-03-29T00:30:00Z'));
+  const weekly={...daily,repeat:'weekly'};
+  assert.equal(nextOccurrence(weekly,weekly.nextAt),Date.parse('2027-04-03T00:30:00Z'));
+  const folded={nextAt:Date.parse('2027-10-30T00:30:00Z'),timeZone:'Europe/Paris',repeat:'daily'};
+  const first=nextOccurrence(folded,folded.nextAt);
+  assert.equal(first,Date.parse('2027-10-31T00:30:00Z'));
+  assert.equal(nextOccurrence({...folded,nextAt:first},first),Date.parse('2027-11-01T01:30:00Z'));
+});
+test('Pause générale, créneaux manqués, refus de MP, opt-out et contrôles validés',async()=>{
+  let now=base,calls=0;
+  const s=new DmScheduler({clock:()=>now,send:async()=>{calls++;throw Object.assign(new Error('secret'),{code:50007});}});
+  for(const invalid of [{consent:false},{recipientId:'@everyone'},{message:' '},{message:'a'.repeat(2001)},{nextAt:base-1},{timeZone:'incorrect'},{repeat:'minute'}])assert.throws(()=>s.change(input(invalid)));
+  s.change(input({repeat:'daily'}));s.change({action:'enabled',revision:s.data.revision,enabled:false});
+  now+=10*minute;await s.tick();assert.equal(calls,0);
+  s.change({action:'enabled',revision:s.data.revision,enabled:true});await s.tick();assert.equal(job(s).last.status,'missed');assert.equal(calls,0);
+  now=job(s).nextAt;await s.tick();assert.equal(calls,1);assert.equal(job(s).state,'paused');assert.equal(job(s).last.status,'failed');assert.match(job(s).last.detail,/refuse les MP/);
+  const old=job(s);s.change({action:'resume',id:old.id,revision:old.revision});
+  s.setOptOut(recipient,true);assert.equal(job(s).state,'paused');
+  assert.throws(()=>s.change(input({nextAt:now+minute})),e=>e.status===403);
+  s.setOptOut(recipient,false);assert.equal(job(s).state,'paused');
+  assert.throws(()=>s.change({action:'resume',id:old.id,revision:old.revision}),e=>e.status===409);
+});
+test('Un envoi interrompu est marqué non confirmé et jamais renvoyé au redémarrage',async t=>{
+  const dir=mkdtempSync(join(process.cwd(),'test-dm-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const path=join(dir,'dm.json');let now=base,calls=0;
+  const s=new DmScheduler({path,clock:()=>now,send:async()=>calls++});s.change(input());
+  const data=JSON.parse(readFileSync(path));data.jobs[0].state='sending';writeFileSync(path,JSON.stringify(data));
+  now+=minute;
+  const recovered=new DmScheduler({path,clock:()=>now,send:async()=>calls++});
+  assert.equal(job(recovered).state,'paused');assert.equal(job(recovered).last.status,'unknown');await recovered.tick();assert.equal(calls,0);
+});
+test('API admin des MP : aucune lecture ni modification pour un invité, aucun envoi à la programmation',async t=>{
+  let user=owner,now=base,calls=0;const config={clientId:'123',guildId:guild,adminUserId:owner,secret:'secret',token:'token',cinema:true,music:true};
+  const access=new AccessPolicy(null,guild,owner),dmScheduler=new DmScheduler({clock:()=>now,send:async()=>calls++});
+  const bot={access,client:{isReady:()=>true},authorized:async()=>{},present:()=>true,isAdmin:id=>id===owner};
+  const fetcher=async url=>{
+    if(url.endsWith('/oauth2/token'))return Response.json({access_token:'oauth'});
+    if(url.endsWith('/users/@me'))return Response.json({id:user});
+    if(url.includes('/activity-instances/'))return Response.json({application_id:config.clientId,instance_id:'i-test',location:{kind:'gc',guild_id:guild,channel_id:channel},users:[owner,guest]});
+    assert.fail('Unexpected Discord request');
+  };
+  const {app,close}=createApp({config,bot,jellyfin:{},fetcher,dmScheduler,clock:()=>now});
+  const server=app.listen(0,'127.0.0.1');t.after(()=>{close();server.close();});await new Promise(r=>server.once('listening',r));
+  const root='http://127.0.0.1:'+server.address().port;
+  const call=(path,session,body)=>fetch(root+path,{method:body===undefined?'GET':'POST',headers:{...(session?{authorization:'Bearer '+session}:{}),...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
+  const login=async who=>{user=who;return (await (await call('/api/token',null,{code:'code',channelId:channel,guildId:guild,instanceId:'i-test'})).json()).session;};
+  const admin=await login(owner),other=await login(guest);
+  assert.equal((await call('/api/admin/messages',other)).status,403);
+  assert.equal((await call('/api/admin/messages',other,input())).status,403);
+  assert.equal((await call('/api/admin/messages',admin,input())).status,200);
+  assert.equal((await (await call('/api/admin/messages',admin)).json()).jobs.length,1);
+  assert.equal(calls,0);now+=minute;await dmScheduler.tick();assert.equal(calls,1);
+});
+test('Discord : envoi privé sans mention automatique et désinscription par le destinataire',async()=>{
+  let sent,change;
+  const b=Object.create(Bot.prototype);b.client={user:{id:'bot'},users:{fetch:async id=>({id,bot:false,send:async data=>sent=data})}};
+  await b.sendScheduledDm(recipient,'Envoyé','nonce');assert.equal(sent.content,'Envoyé');assert.equal(sent.enforceNonce,true);assert.deepEqual(sent.allowedMentions,{parse:[]});
+  assert.equal(sent.components[0].toJSON().components[0].custom_id,'mediahub:scheduled-dm:stop');
+  b.dmScheduler={setOptOut:(...args)=>change=args};
+  const i={guildId:null,user:{id:recipient},message:{author:{id:'bot'}},customId:'mediahub:scheduled-dm:stop',isButton:()=>true,reply:async()=>{}};
+  await b.interaction(i);assert.deepEqual(change,[recipient,true]);
+});

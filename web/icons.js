@@ -23,6 +23,8 @@ const shapes={
   forwardTen:[['path',{d:'M20 10a8 8 0 1 0-2 8M20 4v6h-6'}]],
   music:[['path',{d:'M9 18V5l11-2v13M9 8l11-2'}],['ellipse',{cx:6,cy:18,rx:3,ry:2.4}],['ellipse',{cx:17,cy:16,rx:3,ry:2.4}]],
   disc:[['circle',{cx:12,cy:12,r:9}],['circle',{cx:12,cy:12,r:2}],['path',{d:'M7 9a5 5 0 0 1 2-2m6 10a5 5 0 0 0 2-2'}]],
+  calendar:[['rect',{x:3,y:5,width:18,height:16,rx:2}],['path',{d:'M7 3v4m10-4v4M3 10h18'}]],
+  'message-circle':[['path',{d:'M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.8-4.1A8.5 8.5 0 1 1 21 11.5Z'}]],
   person:[['circle',{cx:12,cy:7,r:4}],['path',{d:'M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2'}]]
 };
 export function icon(document,name){

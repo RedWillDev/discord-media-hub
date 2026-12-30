@@ -1,4 +1,5 @@
 import {icon} from './icons.js';
+import {createDmPanel} from './dm-panel.js';
 const scopes=['bot','cinema','music'],inherit=()=>({bot:'inherit',cinema:'inherit',music:'inherit'}),validId=id=>/^\d{17,20}$/.test(id);
 export function createAdminPanel({document,api,onChanged=async()=>{}}){
   const $=id=>document.getElementById(id);
@@ -8,7 +9,10 @@ export function createAdminPanel({document,api,onChanged=async()=>{}}){
   let data=null,busy=false,selectedGuild=null,selectedUser='',query='';
   const names={bot:'Bot',cinema:'Cinéma',music:'Musique'};
   const notice=(message,failed=false)=>{$('adNotice').hidden=false;$('adNotice').textContent=message;$('adNotice').dataset.error=String(failed);};
+  let section='access';
+  const dm=createDmPanel({document,api,notice,getMembers:()=>data?.members||[]});
   async function load(){
+    if(section==='messages')return dm.load();
     if(busy)return;busy=true;$('adRefresh').disabled=true;
     try{data=await api('/admin');render();$('adNotice').hidden=true;}
     catch(e){notice(e.message||'Administration indisponible.',true);}finally{busy=false;$('adRefresh').disabled=false;}
@@ -72,9 +76,19 @@ export function createAdminPanel({document,api,onChanged=async()=>{}}){
     else editor.replaceChildren(el('p','ad-muted','Sélectionne un membre ou saisis son identifiant.'));
   }
   function render(){renderGlobal();renderGuilds();renderUsers();}
+  function setSection(value){
+    section=value;
+    $('adAccessSections').hidden=value!=='access';$('adMessagesSection').hidden=value!=='messages';
+    $('adAccessTab').setAttribute('aria-pressed',String(value==='access'));$('adMessagesTab').setAttribute('aria-pressed',String(value==='messages'));
+    $('adNotice').hidden=true;void load();
+  }
+  $('adAccessTab').addEventListener('click',()=>setSection('access'));
+  $('adMessagesTab').addEventListener('click',()=>setSection('messages'));
+  $('adMessagesTab').prepend(icon(document,'message-circle'));
   $('adRefresh').addEventListener('click',()=>void load());
   $('adMemberSearch').addEventListener('input',()=>{query=$('adMemberSearch').value.trim();if(data)renderUsers();});
   $('adAddUser').addEventListener('submit',e=>{e.preventDefault();const id=$('adUserId').value.trim();if(!validId(id)){notice('Copie un identifiant utilisateur Discord valide.',true);return;}selectedUser=id;query='';$('adMemberSearch').value='';$('adUserId').value='';if(data)renderUsers();});
   $('adRefresh').prepend(icon(document,'repeat'));
+  setInterval(()=>{if(section==='messages'&&!$('admin').hidden)void dm.load({silent:true});},15000);
   return {load};
 }

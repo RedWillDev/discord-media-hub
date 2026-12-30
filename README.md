@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.3.6 — Activity personnelle RedFlix sans bot installé sur le serveur.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.3.7 — messages privés programmés depuis l’administration.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.3.6` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.3.7` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -190,6 +190,14 @@ Dans le vocal du serveur principal, lance `/admin`, puis ouvre l’onglet **Admi
 - **Utilisateurs** : choisis un membre en vocal ou colle l’identifiant d’un utilisateur Discord. Une règle individuelle explicite prime sur les règles de rôle et les valeurs par défaut. Bloquer le bot bloque les deux modules. Une autorisation individuelle ordinaire ne contourne jamais un serveur bloqué ni la suspension globale ; seule l'exemption liée à l'ID administrateur le permet.
 - Les règles sont enregistrées dans `/app/data/access-policy.json` (volume Docker existant, à conserver). Les modifications du panneau sont appliquées aux API, commandes et tickets médias sans redémarrage ; les changements de rôles Discord eux-mêmes sont revalidés au plus tard au prochain cycle de 30 secondes. La lecture déjà mise en tampon ou téléchargée ne peut pas être effacée à distance.
 - Si `DISCORD_ALLOWED_ROLE_ID` est configuré, il reste une condition supplémentaire sur le serveur principal pour tous les comptes sauf l'administrateur explicitement désigné. Retire cette variable si tu veux gérer toutes les autorisations de rôle uniquement depuis le panneau. Le son reste diffusé dans le salon vocal : il n’est pas possible de masquer le son à un membre individuel présent dans ce vocal. Pour cela, utilise les permissions des salons Discord. L'exemption ne contourne pas les permissions Discord, l'appartenance au vocal, les modules désactivés dans la configuration, les limites de lecture simultanée ni les droits de l'organisateur de la séance.
+
+### Messages privés programmés
+
+Dans l'Activity, ouvre **Administration → Messages programmés**. Indique l’identifiant utilisateur Discord du destinataire (mode développeur Discord → clic droit → Copier l’identifiant), le texte (2 000 caractères maximum), la date et l'heure locale, puis choisis Une seule fois, Tous les jours ou Toutes les semaines. Le destinataire doit avoir accepté ces messages. Une programmation correspond à un seul utilisateur ; plusieurs programmations sont possibles (30 actives au total, 3 par destinataire). Les messages sont envoyés par le bot, jamais par un compte utilisateur.
+
+Le fuseau horaire du navigateur est enregistré avec chaque programmation. Les répétitions gardent l'heure locale lors des changements d'heure : une heure inexistante est sautée, une heure doublée est utilisée une seule fois. La liste affiche les prochains créneaux et le dernier résultat. Tu peux modifier, mettre en pause, reprendre, supprimer ou suspendre tous les envois. Cette suspension est indépendante des autorisations des médias.
+
+Le conteneur doit être démarré et connecté à Discord à l'heure prévue ; les programmations restent dans `/app/data/dm-schedules.json` sur le volume existant. Si le bot redémarre dans les cinq minutes après l'heure prévue, il peut rattraper l'envoi ; au-delà, le créneau est marqué Manqué (la répétition continue au prochain créneau sans rattrapage en masse). Un échec ou un envoi interrompu dont le résultat est inconnu met la programmation en pause, sans nouvelle tentative automatique. Discord peut refuser l'envoi si les MP sont fermés ou si le bot n'a pas accès au destinataire. Le destinataire peut arrêter les messages programmés via le bouton dans le MP ; l'administrateur ne peut pas contourner ce refus. Aucun changement de Compose n'est nécessaire si le volume de données est conservé.
 
 ### Fluidité et diagnostic (Debug)
 

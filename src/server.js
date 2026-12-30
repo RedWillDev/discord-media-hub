@@ -18,7 +18,7 @@ const token=()=>randomBytes(32).toString('base64url');
 function error(message,status=400){return Object.assign(new Error(message),{status});}
 function validQuery(q){return String(q||'').trim().slice(0,120);}
 function optionalTrack(value){if(value===undefined||value===null)return null;if(!Number.isSafeInteger(value)||value<0||value>65535)throw error('Piste invalide.',400);return value;}
-export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Date.now,access=bot.access||new AccessPolicy(null,config.guildId,config.adminUserId)}) {
+export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Date.now,dmScheduler=null,access=bot.access||new AccessPolicy(null,config.guildId,config.adminUserId)}) {
   const app=express();app.disable('x-powered-by');
   const rooms=new Rooms(clock),tickets=new Tickets(),sessions=new Map(),library=new Library(jellyfin),artwork=new Artwork(jellyfin,{navidrome}),musicLibrary=new MusicLibrary(navidrome);
   const musicArt=req=>id=>artwork.issueMusic(req.sessionId,id);
@@ -154,6 +154,14 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
   }
   const adminSnapshot=()=>({policy:access.snapshot(),members:bot.adminMembers?.()||[],guilds:bot.adminGuilds?.()||[],primaryGuildId:config.guildId,adminExempt:access.isExempt(config.adminUserId)});
   app.get('/api/admin',auth,adminOnly,(_req,res)=>res.json(adminSnapshot()));
+  app.get('/api/admin/messages',auth,adminOnly,(_req,res)=>{
+    if(!dmScheduler)throw error('Messages programmés indisponibles.',503);
+    res.json(dmScheduler.snapshot());
+  });
+  app.post('/api/admin/messages',auth,adminOnly,(req,res)=>{
+    if(!dmScheduler)throw error('Messages programmés indisponibles.',503);
+    res.json(dmScheduler.change(req.body));
+  });
   app.post('/api/admin/policy',auth,adminOnly,async(req,res)=>{
     const input=req.body||{};
     if(input.revision!==access.data.revision)throw error('Les autorisations ont changé. Actualise le panneau.',409);

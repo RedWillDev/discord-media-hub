@@ -1,4 +1,4 @@
-import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,PermissionsBitField,Events,ChannelType,ApplicationFlags} from 'discord.js';
+import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,PermissionsBitField,Events,ChannelType,ApplicationFlags,ActionRowBuilder,ButtonBuilder,ButtonStyle} from 'discord.js';
 import {joinVoiceChannel,createAudioPlayer,createAudioResource,AudioPlayerStatus,VoiceConnectionStatus,entersState,StreamType} from '@discordjs/voice';
 import {spawn} from 'node:child_process';
 import {Readable} from 'node:stream';
@@ -313,7 +313,23 @@ export class Bot {
       return i.editReply({content:n+' titre(s) ajouté(s).',allowedMentions:{parse:[]}});
     }
   }
+  async sendScheduledDm(recipientId,message,nonce){
+    const user=await this.client.users.fetch(recipientId);
+    if(user.bot)throw fail('Le destinataire doit être un utilisateur.',400);
+    const stop=new ButtonBuilder().setCustomId('mediahub:scheduled-dm:stop').setLabel('Arrêter les messages programmés').setStyle(ButtonStyle.Secondary);
+    await user.send({content:message,nonce,enforceNonce:true,allowedMentions:{parse:[]},components:[new ActionRowBuilder().addComponents(stop)]});
+  }
+  async dmPreference(i){
+    const blocked=i.customId==='mediahub:scheduled-dm:stop';
+    try{
+      if(!this.dmScheduler)throw fail('Messages programmés indisponibles.',503);
+      this.dmScheduler.setOptOut(i.user.id,blocked);
+      const components=blocked?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('mediahub:scheduled-dm:allow').setLabel('Autoriser à nouveau').setStyle(ButtonStyle.Secondary))]:[];
+      await i.reply({content:blocked?'Tu ne recevras plus de messages programmés de ce bot.':'Les futurs messages programmés sont autorisés. Les anciennes programmations restent en pause.',components,allowedMentions:{parse:[]}});
+    }catch{try{await i.reply({content:'Impossible de modifier tes préférences. Réessaie plus tard.',allowedMentions:{parse:[]}});}catch{}}
+  }
   async interaction(i) {
+    if(!i.guildId&&i.isButton()&&i.message?.author?.id===this.client.user?.id&&['mediahub:scheduled-dm:stop','mediahub:scheduled-dm:allow'].includes(i.customId))return this.dmPreference(i);
     if(!i.guildId||(i.guildId!==this.config.guildId&&!this.access?.guildAllowed(i.guildId)&&!this.isExempt(i.user.id))){if(i.guildId&&i.isChatInputCommand())try{await i.reply({content:'Ce serveur n’est pas autorisé.',flags:MessageFlags.Ephemeral});}catch{}return;}
     const chat=i.isChatInputCommand();
     const menu=(i.isButton()||i.isModalSubmit()||i.isStringSelectMenu())&&i.customId?.startsWith(menuPrefix);

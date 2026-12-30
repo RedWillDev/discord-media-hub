@@ -149,8 +149,13 @@
         </dialog>
       </section>
       <section id="admin" class="ad-page" hidden>
-        <div class="ad-heading"><div><h2>Administration</h2><p>Gérer les accès au bot et aux bibliothèques.</p></div><button id="adRefresh" class="ad-button">Actualiser</button></div>
+        <div class="ad-heading"><div><h2>Administration</h2><p>Gérer le bot, ses accès et ses messages.</p></div><button id="adRefresh" class="ad-button">Actualiser</button></div>
+        <nav class="ad-tabs" aria-label="Administration">
+          <button type="button" class="ad-button" id="adAccessTab" aria-pressed="true">Autorisations</button>
+          <button type="button" class="ad-button" id="adMessagesTab" aria-pressed="false">Messages programmés</button>
+        </nav>
         <p id="adNotice" role="status" class="ad-notice" hidden></p>
+        <div id="adAccessSections" class="ad-section-grid">
         <section class="ad-card"><div class="ad-section-heading"><h3>Accès globaux</h3><span id="adGlobalStatus" class="ad-state"></span></div><div id="adGlobal"></div></section>
         <section class="ad-card"><div class="ad-section-heading"><h3>Serveurs Discord</h3></div><p class="ad-muted">Invite d’abord le bot sur un serveur, puis autorise-le ici.</p><div id="adGuilds"></div></section>
         <section class="ad-card"><div class="ad-section-heading"><h3>Autorisations par rôle</h3></div><p class="ad-muted">La permission Bot conditionne les deux modules. Une interdiction de rôle prime sur une autorisation de rôle. Une règle utilisateur explicite prime sur les rôles.</p><div id="adRoles"></div></section>
@@ -158,6 +163,30 @@
           <div class="ad-search-actions"><input id="adMemberSearch" type="search" placeholder="Chercher un membre" aria-label="Chercher un membre"><form id="adAddUser"><input id="adUserId" inputmode="numeric" placeholder="ID utilisateur Discord" aria-label="ID utilisateur Discord" maxlength="20"><button class="ad-button" type="submit">Sélectionner</button></form></div>
           <div class="ad-member-grid"><div id="adUsers"></div><div id="adUserEditor"></div></div>
         </section>
+        </div>
+        <div id="adMessagesSection" class="ad-section-grid" hidden>
+          <section class="ad-card ad-dm-status">
+            <div><h3>Messages automatiques</h3><p class="ad-muted">Envois privés depuis le bot, indépendants de la session Activity.</p></div>
+            <div class="ad-dm-status-actions"><span id="dmStatus" class="ad-state">Chargement…</span><button type="button" id="dmToggle" class="ad-button" disabled>Suspendre</button></div>
+          </section>
+          <div class="ad-dm-grid">
+            <section class="ad-card">
+              <div class="ad-section-heading"><h3 id="dmFormTitle">Nouveau message</h3></div>
+              <form id="dmForm" class="ad-dm-form">
+                <label>Destinataire<input id="dmRecipient" list="dmMembers" inputmode="numeric" maxlength="20" placeholder="ID utilisateur Discord" required pattern="[0-9]{17,20}"><datalist id="dmMembers"></datalist></label>
+                <label>Message<textarea id="dmMessage" rows="5" maxlength="2000" placeholder="Écris ton message ici…" required></textarea><small id="dmLength">0 / 2 000 caractères</small></label>
+                <label>Première date et heure<input id="dmWhen" type="datetime-local" required><small id="dmTimezone"></small></label>
+                <label>Répétition<select id="dmRepeat"><option value="once">Une seule fois</option><option value="daily">Tous les jours</option><option value="weekly">Toutes les semaines</option></select></label>
+                <label class="ad-toggle ad-dm-consent"><input id="dmConsent" type="checkbox" required><span>Le destinataire accepte ces messages.</span></label>
+                <div class="ad-rule-actions"><button type="submit" class="ad-button ad-primary" id="dmSave" disabled>Programmer</button><button type="button" class="ad-button" id="dmCancel" hidden>Annuler la modification</button></div>
+              </form>
+            </section>
+            <section class="ad-card">
+              <div class="ad-section-heading"><h3>Programmations</h3><small id="dmCount"></small></div>
+              <div id="dmJobs" class="ad-dm-list" aria-live="polite"><p class="ad-muted">Chargement…</p></div>
+            </section>
+          </div>
+        </div>
       </section>
       <section id="accessDenied" class="ad-locked" hidden><h2>Accès restreint</h2><p>Le propriétaire du bot n’a pas autorisé ton accès. Les autorisations sont vérifiées automatiquement.</p></section>
     </main>

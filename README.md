@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.1.14 — MVP.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.2.0 — Catalogue immersif.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.1.14` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.2.0` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -156,9 +156,13 @@ Le lecteur propose un mode agrandi (plein écran natif lorsque le client l'autor
 
 Les sous-titres texte sont convertis en WebVTT par Jellyfin et transmis via des références opaques, sans recharger la vidéo. Les pistes graphiques (PGS, VobSub…) sont désactivées : leur incrustation nécessiterait un réencodage vidéo. Choisir une piste audio recharge le flux individuel ; la lecture se resynchronise sur l’organisateur. La piste d’origine est copiée si possible. Sinon, seule la piste audio est convertie en AAC, jusqu’à 256 kbit/s et deux canaux. Le choix reste individuel et la vidéo n’est jamais réencodée. Aucun domaine ou identifiant Jellyfin n'est ajouté au navigateur.
 
-### Bibliothèque Films et Séries
+### Catalogue immersif RedFlix
 
-Les films et séries ont des onglets et recherches distincts. Ouvre une série, choisis la saison, puis clique sur un épisode ; les résultats sont paginés. Les invités peuvent parcourir la bibliothèque, mais seul l'organisateur choisit la vidéo. Pas d'images lourdes ni d'animation dans la bibliothèque.
+Le nom et la marque suivent `JELLYFIN_NAME` (par exemple RedFlix). L’Activity ouvre un accueil cinéma avec une sélection de la bibliothèque, des affiches, les derniers films et séries ajoutés, les mieux notés et des rangées de genres réels. Les onglets **Films**, **Séries** et **Ma liste**, la recherche, les filtres par genre et le tri (date d’ajout, titre, note, année) utilisent le compte Jellyfin configuré. Les fiches affichent le synopsis, l’année, la durée, la classification et la note lorsque Jellyfin dispose de ces métadonnées. Ouvre une série pour consulter ses saisons et les miniatures et descriptions de ses épisodes.
+
+Seul l’organisateur peut lancer un film ou un épisode ; les autres participants peuvent consulter le catalogue. Une nouvelle sélection ouvre automatiquement la vue séance. Le bouton Catalogue permet de continuer à parcourir les titres sans modifier la séance, et Revenir à la séance retrouve le lecteur. **Ma liste** est personnelle et conservée sur l’appareil si le stockage local de Discord est disponible ; elle n’est pas synchronisée avec les favoris Jellyfin ou avec les autres appareils.
+
+Les affiches et fonds proviennent exclusivement du serveur Jellyfin configuré. Les images sont demandées en tailles limitées (affiches jusqu’à 320 × 480, épisodes 424 × 240, fonds 1440 × 810), chargées progressivement, et mises en cache en mémoire côté serveur (32 Mio maximum). Si Jellyfin ne possède pas d’affiche, le titre s’affiche à sa place. Aucun fournisseur d’images externe, aucune URL ni clé Jellyfin n'est exposée dans l’interface ; les références d’images sont opaques, temporaires et vérifiées à chaque demande contre la session et le vocal. Aucun changement de format, de résolution ou de débit vidéo n'est causé par cette refonte du catalogue.
 
 ### Fluidité et diagnostic (Debug)
 
@@ -178,7 +182,7 @@ Le lecteur privilégie la fluidité et la qualité originale : aucun flou graphi
 - Jellyfin sert un flux par spectateur. Le débit vidéo original n'est pas limité ; par exemple, une source à 30 Mbit/s et cinq spectateurs peuvent nécessiter environ 150 Mbit/s de débit montant, hors overhead.
 - Le Media Hub ne demande aucun réencodage vidéo. Il peut convertir l’audio seul en AAC si nécessaire. Pour renforcer la garantie concernant la vidéo, désactive le transcodage vidéo du compte Jellyfin et laisse le transcodage audio et le remux autorisés.
 - L'Activity utilise HTTP (lecture directe ou HLS) et une synchronisation par interrogation toutes les deux secondes, pas du WebRTC.
-- Pas de SyncPlay natif, de favoris, de persistance inter-redémarrage ni de capture d'écran Discord.
+- Pas de SyncPlay natif, de synchronisation des favoris entre appareils, de persistance des séances inter-redémarrage ni de capture d'écran Discord.
 - Vérifie les conditions Discord et les droits des médias avant d'ouvrir l'accès à d'autres personnes.
 - Si le client Discord ne charge pas la vidéo ou bloque le flux, vérifie les URL mappings, les règles SWAG et les capacités du client. Ne désactive pas la sécurité du navigateur. Les politiques du proxy Discord peuvent évoluer.
 

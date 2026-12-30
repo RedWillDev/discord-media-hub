@@ -1,4 +1,5 @@
 import './style.css';
+import './redflix.css';
 import {DiscordSDK} from '@discord/embedded-app-sdk';
 import Hls from 'hls.js';
 import {createCinemaDisplay} from './cinema-display.js';
@@ -13,7 +14,7 @@ const $=id=>document.getElementById(id);
 const video=$('video');
 const capabilities=detectCapabilities(video);
 const overlay=createCinemaOverlay({document,panel:$('cinemaPlayer'),video,controls:document.querySelector('.cinema-controls'),settingsButton:$('playerSettings'),keepVisible:()=>!$('debugPanel').hidden||!$('cinemaError').hidden});
-const display=createCinemaDisplay({document,panel:$('cinemaPlayer'),button:$('fullscreen'),background:[document.querySelector('header'),document.querySelector('.tabs'),document.querySelector('#cinema .catalog'),document.querySelector('footer'),$('music')],onChange:overlay.setExpanded});
+const display=createCinemaDisplay({document,panel:$('cinemaPlayer'),button:$('fullscreen'),background:[document.querySelector('header'),document.querySelector('.tabs'),$('catalogView'),document.querySelector('.rf-watch-nav'),document.querySelector('footer'),$('music')],onChange:overlay.setExpanded});
 const prefix=window.location.hostname.endsWith('.discordsays.com')?'/.proxy/api':'/api';
 let session=null,sdk=null,hls=null,room=null,loaded=null,seekInProgress=false,tab='cinema',stopped=false,polling=false;
 let readyRequest=null;
@@ -86,7 +87,19 @@ function row(item,type,onClick,disabled=false) {
   b.append(icon,detail,action);b.addEventListener('click',()=>act(onClick));return b;
 }
 async function act(fn){try{clearError();await fn();}catch(e){displayError(e.message);}}
-const library=createLibraryExplorer({document,api,canControl:()=>Boolean(room?.canControl),onSelect:async item=>{clearError();if(!room?.canControl)throw new Error('Seul l’organisateur peut choisir.');await api('/room/select',{id:item.id});await refreshRoom();},onError:e=>displayError(e.message)});
+let libraryStarted=false,catalogScroll=0,appNames={cinema:'Jellyfin',music:'Navidrome'};
+let catalogStorage=null;try{catalogStorage=localStorage;}catch{}
+const library=createLibraryExplorer({document,api,assetPrefix:prefix,storage:catalogStorage,canControl:()=>Boolean(room?.canControl),onSelect:async item=>{clearError();if(!room?.canControl)throw new Error('Seul l’organisateur peut choisir.');await api('/room/select',{id:item.id});await refreshRoom();},onError:e=>displayError(e.message)});
+function ensureCatalog(){if(!libraryStarted){libraryStarted=true;void library.start().catch(e=>displayError(e.message));}}
+function showWatch(value){
+  if(value&&!$('catalogView').hidden&&tab==='cinema')catalogScroll=window.scrollY||0;
+  $('watchView').hidden=!value;$('catalogView').hidden=value;
+  library.setVisible(!value&&tab==='cinema');
+  if(!value){void display.exit();toggleDebug(false);if(tab==='cinema')ensureCatalog();}
+  if(tab==='cinema')window.scrollTo({top:value?0:catalogScroll,behavior:'auto'});
+}
+$('backToCatalog').addEventListener('click',()=>showWatch(false));
+$('returnToWatch').addEventListener('click',()=>{if(room?.item)showWatch(true);});
 async function searchSongs() {
   const items=await api('/music/search?q='+encodeURIComponent($('songQuery').value));
   $('songs').replaceChildren(...items.map(item=>row(item,'song',async()=>{await api('/music/add',{id:item.id});await refreshMusic();})));
@@ -218,6 +231,11 @@ function sync(state) {
 }
 async function refreshRoom(){
   const old=room;const next=await api('/room');if(room&&next.revision<room.revision)return;room=next;
+  $('sessionBanner').hidden=!next.item;
+  setText($('sessionTitle'),next.item?.title||'');
+  setText($('sessionStatus'),next.autoplayPending?'Préparation de la séance':next.playing?'Séance en cours':'Séance en pause');
+  if(next.item&&old?.mediaVersion!==next.mediaVersion)showWatch(true);
+  else if(!next.item&&!$('watchView').hidden)showWatch(false);
   if(loaded!==next.mediaVersion){
     autoplay.pause();
     if(loaded!==null){stopDirectTimer();currentTransport=null;loaded=null;loadedKey=null;videoGeneration++;clearSubtitle();if(hls){hls.destroy();hls=null;}video.removeAttribute('src');video.load();$('emptyVideo').hidden=false;}
@@ -245,7 +263,10 @@ async function refreshMusic() {
 }
 async function setTab(value){
   if(value!=='cinema'){void display.exit();toggleDebug(false);}
-  tab=value;$('cinema').hidden=value!=='cinema';$('music').hidden=value!=='music';
+  tab=value;document.body.dataset.module=value;$('cinema').hidden=value!=='cinema';$('music').hidden=value!=='music';
+  library.setVisible(value==='cinema'&&!$('catalogView').hidden);
+  if(value==='cinema'&&!$('catalogView').hidden)ensureCatalog();
+  setText($('brandName'),appNames[value]);setText($('brandSubtitle'),value==='cinema'?'Cinéma partagé':'Musique partagée');
   for(const [id,v] of [['tabCinema','cinema'],['tabMusic','music']]){$(id).classList.toggle('active',value===v);$(id).setAttribute('aria-pressed',String(value===v));}
   if(value==='music')await refreshMusic();else await refreshRoom();
 }
@@ -284,7 +305,8 @@ video.addEventListener('ended',()=>{if(room?.canControl&&room.playing)void api('
 for(const button of document.querySelectorAll('[data-music]'))button.addEventListener('click',()=>act(async()=>{await api('/music/control',{action:button.dataset.music});await refreshMusic();}));
 async function init(){
   const config=await api('/config');
-  $('cinemaServiceName').textContent=config.names?.cinema||'Jellyfin';
+  appNames={cinema:config.names?.cinema||'Jellyfin',music:config.names?.music||'Navidrome'};
+  setText($('brandName'),appNames.cinema);document.body.dataset.module='cinema';document.title=appNames.cinema+' · Media Hub';
   $('musicServiceName').textContent=config.names?.music||'Navidrome';
   $('tabCinema').textContent=config.names?.cinema||'Cinéma';
   $('tabMusic').textContent=config.names?.music||'Musique';
@@ -294,10 +316,11 @@ async function init(){
   const {code}=await sdk.commands.authorize({client_id:config.clientId,response_type:'code',state:'',prompt:'none',scope:['identify']});
   const auth=await api('/token',{code,channelId:sdk.channelId,guildId:sdk.guildId});
   session=auth.session;
-  await sdk.commands.authenticate({access_token:auth.access_token});
+  const identity=await sdk.commands.authenticate({access_token:auth.access_token});
+  library.setIdentity(identity?.user?.id);
   $('status').classList.add('ready');$('status').textContent='Connecté';
   $('loading').hidden=true;$('app').hidden=false;$('tabMusic').hidden=!config.music;
-  await refreshRoom();await library.start();
+  await refreshRoom();if(!$('catalogView').hidden)ensureCatalog();
   const timer=setInterval(async()=>{
     if(stopped||polling)return;polling=true;
     try{await refreshRoom();if(tab==='music'&&config.music)await refreshMusic();}

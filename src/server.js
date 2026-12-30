@@ -7,6 +7,7 @@ import {validateId,MediaError} from './media.js';
 import {expectedReasons} from './playback-diagnostics.js';
 import {normalizeCapabilities,normalizeStrategy,probeNativePlayback} from './native-playback.js';
 import {Library,libraryOffset} from './library.js';
+import {Artwork} from './artwork.js';
 
 const SESSION_TTL=8*3600e3;
 const token=()=>randomBytes(32).toString('base64url');
@@ -15,7 +16,8 @@ function validQuery(q){return String(q||'').trim().slice(0,120);}
 function optionalTrack(value){if(value===undefined||value===null)return null;if(!Number.isSafeInteger(value)||value<0||value>65535)throw error('Piste invalide.',400);return value;}
 export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
   const app=express();app.disable('x-powered-by');
-  const rooms=new Rooms(),tickets=new Tickets(),sessions=new Map(),library=new Library(jellyfin);
+  const rooms=new Rooms(),tickets=new Tickets(),sessions=new Map(),library=new Library(jellyfin),artwork=new Artwork(jellyfin);
+  const artFor=req=>(id,type,variant,tag)=>artwork.issue(req.sessionId,id,type,variant,tag);
   let totalAuth=0;
   app.use((req,res,next)=>{
     if(req.url.startsWith('/.proxy/'))req.url=req.url.slice(7);
@@ -27,7 +29,7 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
   app.use(express.json({limit:'16kb'}));
   async function check(id) {
     const s=sessions.get(id);
-    if(!s||s.expires<=Date.now()){if(s){sessions.delete(id);tickets.revokeSession(id);}throw error('Session expirée : relance l’Activity.',401);}
+    if(!s||s.expires<=Date.now()){if(s){sessions.delete(id);tickets.revokeSession(id);artwork.revokeSession(id);}throw error('Session expirée : relance l’Activity.',401);}
     if(!bot.present(s.user,s.channel))throw error('Tu dois rester dans le salon vocal.',403);
     if(config.roleId && Date.now()-s.checkedAt>30000){await bot.authorized(s.user,s.channel);s.checkedAt=Date.now();}
     return s;
@@ -66,7 +68,19 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
   });
   app.get('/api/library',auth,async(req,res)=>{
     if(!config.cinema)throw error('Module désactivé.',404);
-    res.json(await library.list(req.query.type,validQuery(req.query.q),libraryOffset(req.query.offset)));
+    res.json(await library.list(req.query.type,validQuery(req.query.q),libraryOffset(req.query.offset),{genre:req.query.genre,sort:req.query.sort,issue:artFor(req)}));
+  });
+  app.get('/api/library/home',auth,async(req,res)=>{
+    if(!config.cinema)throw error('Module désactivé.',404);
+    res.json(await library.home(artFor(req)));
+  });
+  app.get('/api/library/genres',auth,async(req,res)=>{
+    if(!config.cinema)throw error('Module désactivé.',404);
+    res.json(await library.genres(req.query.type||'all'));
+  });
+  app.get('/api/library/saved',auth,async(req,res)=>{
+    if(!config.cinema)throw error('Module désactivé.',404);
+    res.json(await library.saved(req.query.ids||'',artFor(req)));
   });
   app.get('/api/library/series/:series/seasons',auth,async(req,res)=>{
     if(!config.cinema)throw error('Module désactivé.',404);
@@ -74,7 +88,17 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
   });
   app.get('/api/library/series/:series/seasons/:season/episodes',auth,async(req,res)=>{
     if(!config.cinema)throw error('Module désactivé.',404);
-    res.json(await library.episodes(req.params.series,req.params.season,libraryOffset(req.query.offset)));
+    res.json(await library.episodes(req.params.series,req.params.season,libraryOffset(req.query.offset),artFor(req)));
+  });
+  app.get('/api/art/:ticket',async(req,res)=>{
+    if(!config.cinema)throw error('Module désactivé.',404);
+    const entry=artwork.get(req.params.ticket);
+    if(!entry)throw error('Image indisponible.',404);
+    await check(entry.session);
+    const image=await artwork.load(entry);
+    await check(entry.session);
+    if(!artwork.get(req.params.ticket))throw error('Image indisponible.',404);
+    res.set('Cache-Control','private, no-store').type(image.mime).send(image.bytes);
   });
   app.get('/api/room',auth,(req,res)=>{
     const s=req.session;
@@ -162,7 +186,7 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
     if(!config.music)throw error('Module musique désactivé.',404);
     await bot.control(req.session.user,req.session.channel,req.body?.action);res.json({ok:true});
   });
-  app.post('/api/logout',auth,(req,res)=>{sessions.delete(req.sessionId);tickets.revokeSession(req.sessionId);res.json({ok:true});});
+  app.post('/api/logout',auth,(req,res)=>{sessions.delete(req.sessionId);tickets.revokeSession(req.sessionId);artwork.revokeSession(req.sessionId);res.json({ok:true});});
   app.use('/api',(_req,res)=>res.status(404).json({error:'Route inconnue.'}));
   app.use(express.static(resolve('dist'),{index:'index.html',maxAge:0}));
   app.use((err,req,res,next)=>{
@@ -172,8 +196,8 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
     res.status(status>=400&&status<=599?status:500).json({error:status>=500?'Service indisponible.':err.type==='entity.parse.failed'?'Requête invalide.':err.status?err.message:'Requête invalide.'});
   });
   const timer=setInterval(()=>{
-    for(const [id,s] of sessions)if(s.expires<=Date.now()||!bot.present(s.user,s.channel)){sessions.delete(id);tickets.revokeSession(id);}
-    tickets.sweep();
+    for(const [id,s] of sessions)if(s.expires<=Date.now()||!bot.present(s.user,s.channel)){sessions.delete(id);tickets.revokeSession(id);artwork.revokeSession(id);}
+    tickets.sweep();artwork.sweep();
   },60000);timer.unref();
   return {app,rooms,tickets,close:()=>clearInterval(timer)};
 }

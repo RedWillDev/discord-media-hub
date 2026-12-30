@@ -10,7 +10,7 @@
 <body>
   <div class="shell">
     <header>
-      <div class="brand"><div class="brand-icon" aria-hidden="true">▶</div><div><h1>Media Hub</h1><p>Votre espace multimédia</p></div></div>
+      <div class="brand"><div class="brand-icon" aria-hidden="true">▶</div><div><h1 id="brandName">Media Hub</h1><p id="brandSubtitle">Cinéma partagé</p></div></div>
       <div id="status" class="status">Connexion…</div>
     </header>
     <div id="error" class="error" role="alert" hidden></div>
@@ -21,7 +21,52 @@
         <button id="tabMusic" class="tab" aria-pressed="false">Musique</button>
       </nav>
       <section id="cinema">
-        <div class="cinema-grid">
+        <div id="catalogView" class="rf-library">
+          <div class="rf-navigation">
+            <nav class="rf-nav-tabs" aria-label="Catalogue">
+              <button id="catalogHome" class="rf-nav active" type="button" aria-pressed="true">Accueil</button>
+              <button id="catalogFilms" class="rf-nav" type="button" aria-pressed="false">Films</button>
+              <button id="catalogSeries" class="rf-nav" type="button" aria-pressed="false">Séries</button>
+              <button id="catalogSaved" class="rf-nav" type="button" aria-pressed="false">Ma liste</button>
+            </nav>
+            <form id="movieForm" class="rf-search" role="search">
+              <span class="rf-search-icon" aria-hidden="true"></span>
+              <input id="movieQuery" type="search" placeholder="Films, séries…" aria-label="Rechercher un film ou une série" maxlength="120">
+              <button type="submit">Rechercher</button>
+            </form>
+          </div>
+          <div class="rf-session" id="sessionBanner" hidden>
+            <span class="rf-session-mark" aria-hidden="true"></span>
+            <div class="rf-session-text"><span id="sessionStatus">Séance en cours</span><strong id="sessionTitle"></strong></div>
+            <button type="button" class="rf-button rf-button-subtle" id="returnToWatch">Revenir à la séance <span aria-hidden="true">›</span></button>
+          </div>
+          <div id="homeView" class="rf-home" aria-busy="true">
+            <div id="homeHero"></div>
+            <div id="homeGenres" class="rf-genres"></div>
+            <div id="homeRows"></div>
+          </div>
+          <section id="resultsView" class="rf-results" hidden>
+            <div class="rf-section-heading">
+              <div><h2 id="catalogHeading">Films</h2><p id="catalogCount" role="status" class="rf-meta"></p></div>
+              <div id="catalogFilters" class="rf-filters">
+                <label><span>Genre</span><select id="genreSelect"><option value="">Tous les genres</option></select></label>
+                <label><span>Trier par</span><select id="sortSelect"><option value="recent">Ajouts récents</option><option value="title">Titre A–Z</option><option value="rating">Les mieux notés</option><option value="year">Année de sortie</option></select></label>
+              </div>
+            </div>
+            <div id="movies" class="rf-grid" aria-live="polite"></div>
+          </section>
+          <section id="detailView" class="rf-detail" hidden>
+            <button id="backDetail" class="rf-back" type="button"><span aria-hidden="true">‹</span> Retour au catalogue</button>
+            <div id="detailHero"></div>
+            <section id="seriesNavigation" class="rf-episodes" hidden>
+              <div class="rf-section-heading"><div><h2>Épisodes</h2><p id="episodeCount" class="rf-meta" role="status"></p></div><label class="rf-filters"><span>Saison</span><select id="seasonSelect" disabled></select></label></div>
+              <div id="episodes" class="rf-episode-grid" aria-live="polite"></div>
+            </section>
+          </section>
+          <div id="catalogPagination" class="rf-pagination" hidden><button id="catalogPrevious" class="rf-button rf-button-subtle" type="button">‹ Précédent</button><span id="pageNumber"></span><button id="catalogNext" class="rf-button rf-button-subtle" type="button">Suivant ›</button></div>
+        </div>
+        <div id="watchView" class="rf-watch" hidden>
+          <div class="rf-watch-nav"><button id="backToCatalog" type="button" class="rf-back"><span aria-hidden="true">‹</span> Catalogue</button><span class="rf-watch-room"><span class="rf-session-mark" aria-hidden="true"></span> Séance partagée</span></div>
           <div class="player-panel cinema-player" id="cinemaPlayer">
             <div class="screen" id="screen">
               <video id="video" playsinline preload="auto"></video>
@@ -54,15 +99,6 @@
               <section id="debugPanel" class="debug-panel" hidden aria-label="Diagnostic de lecture"><div class="debug-header"><strong>Diagnostic de lecture</strong><button id="copyDebug" class="secondary" type="button">Copier</button></div><dl id="debugValues"></dl><p id="debugStatus" class="muted">Les données Jellyfin peuvent être indisponibles selon le serveur.</p></section>
               <p id="trackNotice" class="track-notice" role="status" hidden></p>
             </div>
-          </div>
-          <div class="catalog">
-            <div class="section-title"><h2>Bibliothèque</h2><span class="service"><i></i> <span id="cinemaServiceName">Jellyfin</span></span></div>
-            <div class="catalog-tabs" aria-label="Catégories de vidéos"><button id="catalogFilms" class="catalog-tab active" aria-pressed="true" type="button">Films</button><button id="catalogSeries" class="catalog-tab" aria-pressed="false" type="button">Séries</button></div>
-            <form id="movieForm" class="search"><input id="movieQuery" type="search" placeholder="Rechercher un film…" aria-label="Rechercher un film"><button class="secondary" type="submit">Rechercher</button></form>
-            <div id="seriesNavigation" class="series-navigation" hidden><button id="backSeries" class="back-link" type="button">‹ Toutes les séries</button><h3 id="seriesName"></h3><label for="seasonSelect">Saison</label><select id="seasonSelect" disabled></select></div>
-            <p id="catalogCount" class="catalog-count muted" role="status"></p>
-            <div id="movies" class="results" aria-live="polite"></div>
-            <div id="catalogPagination" class="catalog-pagination" hidden><button id="catalogPrevious" class="secondary" type="button">‹ Précédent</button><button id="catalogNext" class="secondary" type="button">Suivant ›</button></div>
           </div>
         </div>
       </section>

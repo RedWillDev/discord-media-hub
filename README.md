@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.3.5 — accès propriétaire sans restriction de la politique d’accès.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.3.6 — Activity personnelle RedFlix sans bot installé sur le serveur.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.3.5` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.3.6` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -181,6 +181,8 @@ Les pochettes sont chargées depuis Navidrome via les mêmes références tempor
 ### Administration privée des accès
 
 Dans le vocal du serveur principal, lance `/admin`, puis ouvre l’onglet **Administration**. Seul le propriétaire du serveur défini par `DISCORD_GUILD_ID` peut y accéder par défaut. Pour réserver strictement le panneau à ton compte, même si le propriétaire du serveur change, renseigne `DISCORD_ADMIN_USER_ID` avec ton **identifiant utilisateur Discord** (pas l’identifiant de l’application). Aucun autre administrateur Discord n’a accès au panneau. Le panneau reste disponible pour ce compte même si le bot ou les modules sont suspendus. Le compte désigné explicitement par `DISCORD_ADMIN_USER_ID` bénéficie aussi d'une exemption personnelle des règles d’accès : commandes, RedFlix et Redify, dans tous les serveurs où le bot est installé, même bloqués. Aucun rôle n'est requis par Media Hub pour ce compte. Sans ID explicite, le propriétaire du serveur principal conserve l'administration mais pas cette exemption.
+
+**Activity personnelle sans invitation du bot :** le compte `DISCORD_ADMIN_USER_ID` peut aussi utiliser RedFlix et l’administration lorsqu’il lance l’Activity sur un autre serveur où le bot n’est pas installé. Le bot doit rester connecté à son serveur principal. L’identité OAuth et la présence dans l’instance exacte de l’Activity sont vérifiées auprès de l’API Discord, puis revalidées toutes les 15 secondes lors de l’utilisation. Les autres comptes restent refusés, même si le serveur est autorisé dans le panneau. Le mode privé ne donne pas accès à Redify ni aux commandes vocales : il faut inviter le bot pour qu’il puisse rejoindre le vocal. Si l’installation personnelle est nécessaire, active **User Install** et le scope `applications.commands` dans le portail Discord. Relance l'Activity après avoir ajouté le bot pour retrouver Redify.
 
 - **Global** : suspendre toutes les utilisations (sauf le compte défini par `DISCORD_ADMIN_USER_ID`) ou modifier les autorisations par défaut pour le bot, le cinéma et la musique.
 - **Serveurs** : les nouveaux serveurs sont refusés par défaut. Invite le bot sur un serveur, puis autorise-le dans le panneau ; les commandes s’enregistrent à chaud. Désactiver un serveur bloque ses commandes et flux pour les autres utilisateurs sans redémarrage. Si l'ID administrateur est renseigné, les commandes sont enregistrées dans tous les serveurs où le bot est installé ; leur visibilité ne vaut pas autorisation. L'administrateur peut poster un menu statique avec `/dashboard` dans les autres serveurs ; seul le panneau du serveur principal est actualisé en direct. Le bot conserve une seule connexion vocale musicale simultanée.

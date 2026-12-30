@@ -78,6 +78,7 @@ export class Bot {
     const guild=this.client.guilds.cache.get(id);if(!guild)throw fail('Invite d’abord le bot sur ce serveur.',400);
     await guild.commands.set(this.commands());
   }
+  inGuild(guildId){return this.client.guilds.cache.has(guildId);}
   guildForChannel(channel){
     const direct=this.client.channels?.cache?.get(channel)?.guild;
     if(direct)return direct;
@@ -106,7 +107,7 @@ export class Bot {
   }
   voiceMembership(user,channel) {
     const guild=this.guildForChannel(channel);
-    if(!guild || !channel || guild.voiceStates.cache.get(user)?.channelId!==channel) throw fail('Rejoins le salon vocal du serveur configuré.',403);
+    if(!guild || !channel || guild.voiceStates.cache.get(user)?.channelId!==channel) throw fail('Rejoins un salon vocal accessible au bot.',403);
     const voice=guild.channels.cache.get(channel);
     if(voice?.type!==ChannelType.GuildVoice) throw fail('Utilise un salon vocal classique.',403);
     return {guild,voice};

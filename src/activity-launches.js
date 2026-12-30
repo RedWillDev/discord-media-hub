@@ -31,16 +31,17 @@ export class ActivityLaunches {
     finally{clearTimeout(timer);}
   }
 }
-export async function verifyActivityInstance({fetcher,config,instanceId,user,channel}){
+export async function verifyActivityInstance({fetcher,config,instanceId,user,channel,retries=true}){
   if(!validInstanceId(instanceId))throw Object.assign(new Error('Relance l’Activity : identifiant de séance manquant ou invalide.'),{status:400});
   const url='https://discord.com/api/v10/applications/'+encodeURIComponent(config.clientId)+'/activity-instances/'+encodeURIComponent(instanceId);
   // Discord may still be registering a participant while the iframe is starting.
-  for(let attempt=0;attempt<3;attempt++){
+  const attempts=retries?3:1;
+  for(let attempt=0;attempt<attempts;attempt++){
     if(attempt)await new Promise(resolve=>setTimeout(resolve,attempt*300));
     let response;
     try{response=await fetcher(url,{headers:{Authorization:'Bot '+config.token},signal:AbortSignal.timeout(6000),redirect:'error'});}
     catch{throw Object.assign(new Error('Vérification Discord indisponible.'),{status:502});}
-    if(response.status===404&&attempt<2)continue;
+    if(response.status===404&&attempt+1<attempts)continue;
     if(response.status===404||response.status===403)throw Object.assign(new Error('Discord ne reconnaît pas cette Activity. Relance-la dans le vocal.'),{status:403});
     if(!response.ok)throw Object.assign(new Error('Vérification Discord indisponible.'),{status:502});
     const data=await response.json();

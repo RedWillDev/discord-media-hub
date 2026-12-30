@@ -24,11 +24,12 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
   const musicArt=req=>id=>artwork.issueMusic(req.sessionId,id);
   const artFor=req=>(id,type,variant,tag)=>artwork.issue(req.sessionId,id,type,variant,tag);
   let totalAuth=0;
-  const ACTIVE_TTL=45_000;
+  const ACTIVE_TTL=45_000,EXTERNAL_ACTIVITY_TTL=15_000;
+  const sessionPresent=s=>s.external?access.isExempt(s.user)&&clock()-s.activityVerifiedAt<EXTERNAL_ACTIVITY_TTL:bot.present(s.user,s.channel);
   const rolesAllow=s=>access.isExempt(s.user)||(!s.rolesDirty&&s.roleAllowed!==false);
   function activeInRoom(key,user){
     const now=clock();
-    for(const s of sessions.values())if(s.roomKey===key&&s.user===user&&s.expires>now&&now-s.lastSeen<ACTIVE_TTL&&rolesAllow(s)&&access.allowed(s.user,'cinema',s.context)&&bot.present(s.user,s.channel))return true;
+    for(const s of sessions.values())if(s.roomKey===key&&s.user===user&&s.expires>now&&now-s.lastSeen<ACTIVE_TTL&&rolesAllow(s)&&access.allowed(s.user,'cinema',s.context)&&sessionPresent(s))return true;
     return false;
   }
   function claim(s,preferred=null){
@@ -37,6 +38,22 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
   function dropSession(id){
     const s=sessions.get(id);sessions.delete(id);tickets.revokeSession(id);artwork.revokeSession(id);
     if(s&&!activeInRoom(s.roomKey,s.user))rooms.release(s.roomKey,s.user);
+  }
+  // A personal Activity installation does not require the bot to be a guild
+  // member. Only the explicit admin ID can use it, and only while Discord
+  // independently confirms that identity in this exact application instance.
+  async function checkExternalActivity(id,s){
+    if(!access.isExempt(s.user)){dropSession(id);throw error('Accès administrateur requis.',403);}
+    if(s.activityPending)return s.activityPending;
+    if(sessionPresent(s))return;
+    const pending=(async()=>{
+      try{
+        await verifyActivityInstance({fetcher,config:{...config,guildId:s.guildId},instanceId:s.roomKey,user:s.user,channel:s.channel,retries:false});
+        if(sessions.get(id)!==s)throw error('Session expirée : relance l’Activity.',401);
+        s.activityVerifiedAt=clock();
+      }catch(e){if(e.status===403)dropSession(id);throw e;}
+    })();
+    s.activityPending=pending;try{await pending;}finally{if(s.activityPending===pending)s.activityPending=null;}
   }
   app.use((req,res,next)=>{
     if(req.url.startsWith('/.proxy/'))req.url=req.url.slice(7);
@@ -69,14 +86,16 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
   async function refreshIdentity(s){await refreshRoles(s);s.admin=await bot.isAdmin?.(s.user)===true;}
   function moduleAccess(s,scope){
     if(!config[scope])throw error('Module désactivé.',404);
+    if(s.external&&scope==='music')throw error('Invite le bot sur ce serveur pour utiliser la musique dans le vocal.',403);
     if(!rolesAllow(s))throw error('Rôle Discord requis.',403);
     access.assert(s.user,scope,s.context);
   }
-  function capabilities(s){return {admin:!!s.admin,cinema:!!config.cinema&&rolesAllow(s)&&access.allowed(s.user,'cinema',s.context),music:!!config.music&&rolesAllow(s)&&access.allowed(s.user,'music',s.context),bot:rolesAllow(s)&&access.allowed(s.user,'bot',s.context)};}
+  function capabilities(s){return {admin:!!s.admin,cinema:!!config.cinema&&rolesAllow(s)&&access.allowed(s.user,'cinema',s.context),music:!s.external&&!!config.music&&rolesAllow(s)&&access.allowed(s.user,'music',s.context),bot:!s.external&&rolesAllow(s)&&access.allowed(s.user,'bot',s.context),...(s.external?{external:true}:{})};}
   async function check(id,scope=null) {
     const s=sessions.get(id);
     if(!s||s.expires<=clock()){if(s)dropSession(id);throw error('Session expirée : relance l’Activity.',401);}
-    if(!bot.present(s.user,s.channel))throw error('Tu dois rester dans le salon vocal.',403);
+    if(s.external)await checkExternalActivity(id,s);
+    else if(!bot.present(s.user,s.channel))throw error('Tu dois rester dans le salon vocal.',403);
     if(scope){await refreshRoles(s);moduleAccess(s,scope);}
     return s;
   }
@@ -106,18 +125,22 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
       const user=await who.json();
       if(guildId!==config.guildId&&!access.guildAllowed(guildId)&&!access.isExempt(user.id))throw error('Ouvre l’Activity depuis le serveur vocal autorisé.',403);
       const admin=await bot.isAdmin?.(user.id)===true;
-      let roleAllowed=true;
-      try{await bot.authorized(user.id,channelId);}catch(e){if(!admin||!bot.present(user.id,channelId))throw e;roleAllowed=false;}
-      const context=await bot.accessContext?.(user.id,channelId,{force:true})||{guildId,roleIds:[]};
-      if(context.guildId!==guildId)throw error('Salon vocal d’un autre serveur.',403);
+      const external=bot.inGuild?.(guildId)===false;
+      if(external&&(!admin||!access.isExempt(user.id)))throw error('Le bot doit être invité sur ce serveur.',403);
+      let roleAllowed=true,context={guildId,roleIds:[]};
+      if(!external){
+        try{await bot.authorized(user.id,channelId);}catch(e){if(!admin||!bot.present(user.id,channelId))throw e;roleAllowed=false;}
+        context=await bot.accessContext?.(user.id,channelId,{force:true})||context;
+        if(context.guildId!==guildId)throw error('Salon vocal d’un autre serveur.',403);
+      }
       await verifyActivityInstance({fetcher,config:{...config,guildId},instanceId,user:user.id,channel:channelId});
       // Slash and button launches carry a server-verified instance ID. Wait for the
       // callback if a guest authenticates while Discord is still returning it.
       await bot.activityLaunches?.wait(channelId);
-      const hint=bot.activityLaunches?.get(instanceId,channelId);
+      const hint=external?null:bot.activityLaunches?.get(instanceId,channelId);
       const preferred=hint&&access.allowed(hint.user,'cinema',bot.cachedAccessContext?.(hint.user,channelId)||{guildId,roleIds:[]})&&bot.present(hint.user,channelId)?{user:hint.user,grace:HOST_GRACE}:null;
       const id=token(),now=clock();
-      const session={user:user.id,channel:channelId,guildId,context:{guildId,roleIds:context.roleIds},roomKey:instanceId,expires:now+SESSION_TTL,lastSeen:now,checkedAt:now,adminCheckedAt:now,admin,roleAllowed,playback:null};
+      const session={user:user.id,channel:channelId,guildId,context:{guildId,roleIds:context.roleIds},roomKey:instanceId,expires:now+SESSION_TTL,lastSeen:now,checkedAt:now,adminCheckedAt:now,admin,roleAllowed,external,activityVerifiedAt:external?now:null,playback:null};
       sessions.set(id,session);
       if(capabilities(session).cinema)claim(session,preferred);
       res.set('Cache-Control','no-store').json({access_token:data.access_token,session:id,access:capabilities(session)});
@@ -309,7 +332,7 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
     res.status(status>=400&&status<=599?status:500).json({error:status>=500?'Service indisponible.':err.type==='entity.parse.failed'?'Requête invalide.':err.status?err.message:'Requête invalide.'});
   });
   const timer=setInterval(()=>{
-    for(const [id,s] of sessions)if(s.expires<=clock()||clock()-s.lastSeen>600000||!bot.present(s.user,s.channel))dropSession(id);
+    for(const [id,s] of sessions)if(s.expires<=clock()||clock()-s.lastSeen>600000||(!s.external&&!bot.present(s.user,s.channel))||(s.external&&(!access.isExempt(s.user)||clock()-s.activityVerifiedAt>60000)))dropSession(id);
     rooms.sweep(new Set([...sessions.values()].map(s=>s.roomKey)));
     bot.activityLaunches?.sweep();tickets.sweep();artwork.sweep();
   },60000);timer.unref();

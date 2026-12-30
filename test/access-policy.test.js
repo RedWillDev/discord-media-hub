@@ -127,3 +127,61 @@ test('Exemption personnelle : ignore serveur, rôles, interdiction individuelle 
   assert.equal(p.guildAllowed(second),false);
   assert.equal(new AccessPolicy(null,primary).isExempt(owner),false);
 });
+
+test('Activity personnelle : lecture et administration sans bot installé, seul ID explicite et présence Discord revalidée',async t=>{
+  let now=1000,user=owner,participants=[owner],instanceCalls=0,localChecks=0,installed=false;
+  const config={clientId:'123',secret:'private',token:'private',guildId:primary,adminUserId:owner,roleId:role,cinema:true,music:true};
+  const access=new AccessPolicy(null,primary,owner);
+  update(access,{action:'guild',guildId:second,allowed:true});
+  update(access,{action:'defaults',enabled:false,defaults});
+  const bot={
+    access,client:{isReady:()=>true},inGuild:g=>g===primary||installed&&g===second,
+    present:()=>{localChecks++;return installed;},
+    authorized:async()=>{localChecks++;if(!installed)assert.fail('Pas de vocal du bot hors serveur installé');},
+    accessContext:async()=>({guildId:second,roleIds:[]}),
+    isAdmin:u=>u===owner,adminGuilds:()=>[],adminMembers:()=>[]
+  };
+  const jellyfin={search:async()=>[{title:'Film autorisé'}],getItem:async id=>({Id:id,Name:'Film'}),item:i=>({id:i.Id,title:i.Name,duration:90}),playback:async()=>new URL('http://jellyfin.private/Videos/film/main.m3u8')};
+  const fetcher=async url=>{
+    if(url.endsWith('/oauth2/token'))return Response.json({access_token:'oauth'});
+    if(url.endsWith('/users/@me'))return Response.json({id:user});
+    if(url.includes('/activity-instances/')){
+      instanceCalls++;
+      return Response.json({application_id:config.clientId,instance_id:'i-verified',location:{kind:'gc',guild_id:second,channel_id:channel2},users:participants});
+    }
+    assert.fail('Unexpected Discord request');
+  };
+  const {app,close}=createApp({config,bot,jellyfin,fetcher,access,clock:()=>now});
+  const server=app.listen(0,'127.0.0.1');t.after(()=>{close();server.close();});await new Promise(r=>server.once('listening',r));
+  const root='http://127.0.0.1:'+server.address().port;
+  const call=(path,session,body)=>fetch(root+path,{method:body===undefined?'GET':'POST',headers:{...(session?{authorization:'Bearer '+session}:{}),...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
+  const login=(overrides={})=>call('/api/token',null,{code:'code',channelId:channel2,guildId:second,instanceId:'i-verified',...overrides});
+  const response=await login();assert.equal(response.status,200);
+  const {session,access:capabilities}=await response.json();
+  assert.deepEqual(capabilities,{admin:true,cinema:true,music:false,bot:false,external:true});
+  assert.equal((await call('/api/admin',session)).status,200);
+  assert.equal((await call('/api/movies',session)).status,200);
+  assert.equal((await call('/api/music/state',session)).status,403);
+  const selected=await (await call('/api/room/select',session,{id:'film'})).json();assert.ok(selected.canControl);
+  const stream=await (await call('/api/room/stream',session,{mediaVersion:selected.mediaVersion})).json();assert.ok(stream.url);
+  assert.equal(localChecks,0);assert.equal(instanceCalls,1);
+  // No client-provided identity, channel or instance may bypass Discord.
+  user=guest;participants=[guest,owner];
+  assert.equal((await login({userId:owner})).status,403);
+  user=owner;
+  assert.equal((await login({instanceId:'i-forged'})).status,403);
+  assert.equal((await login({channelId:channel})).status,403);
+  const before=instanceCalls;now+=15001;
+  const repeated=await Promise.all([call('/api/access',session),call('/api/movies',session),call('/api/room',session)]);
+  assert.ok(repeated.every(r=>r.status===200));assert.equal(instanceCalls,before+1);
+  participants=[guest];now+=15001;
+  assert.equal((await call('/api/movies',session)).status,403);
+  assert.equal((await call('/api/access',session)).status,401);
+  assert.equal((await call('/api/'+stream.url.slice(2))).status,404);
+  assert.equal(localChecks,0);
+  // After installation, a new session uses the normal voice path and music returns.
+  participants=[owner];installed=true;
+  const normal=await login();assert.equal(normal.status,200);
+  assert.deepEqual((await normal.json()).access,{admin:true,cinema:true,music:true,bot:true});
+  assert.ok(localChecks>0);
+});

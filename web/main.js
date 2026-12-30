@@ -338,7 +338,8 @@ async function init(){
   session=auth.session;
   const identity=await sdk.commands.authenticate({access_token:auth.access_token});
   library.setIdentity(identity?.user?.id);
-  $('status').classList.add('ready');$('status').textContent='Connecté';
+  $('status').classList.add('ready');$('status').textContent=auth.access?.external?'Connecté · sans bot':'Connecté';
+  if(auth.access?.external)$('status').title='RedFlix et administration disponibles. Invite le bot sur ce serveur pour utiliser '+appNames.music+' dans le vocal.';
   $('loading').hidden=true;$('app').hidden=false;
   await applyAccess(auth.access||await api('/access'),true);
   const timer=setInterval(async()=>{

@@ -117,11 +117,11 @@ export class Bot {
   voiceChannel(user) {
     return this.client.guilds.cache.get(this.config.guildId)?.voiceStates.cache.get(user)?.channelId;
   }
-  snapshot(channel) {
+  snapshot(channel,limit=30) {
     const m=this.music;
     if(!m||m.channel!==channel)return {current:null,queue:[],status:'idle',position:0,queueCount:0};
     const state=m.player.state;
-    return {current:m.current,queue:m.queue.slice(0,30),queueCount:m.queue.length,status:m.current&&state.status==='idle'?'buffering':state.status,position:Math.max(0,(state.resource?.playbackDuration||0)/1000),channelId:m.channel};
+    return {current:m.current,queue:m.queue.slice(0,limit),queueCount:m.queue.length,status:m.current&&state.status==='idle'?'buffering':state.status,position:Math.max(0,(state.resource?.playbackDuration||0)/1000),channelId:m.channel};
   }
   async enqueue(user,channel,tracks) {
     const voice=await this.authorized(user,channel);

@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.2.0 — Catalogue immersif.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.3.0 — Catalogues cinéma et musique immersifs.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.2.0` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.3.0` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -163,6 +163,14 @@ Le nom et la marque suivent `JELLYFIN_NAME` (par exemple RedFlix). L’Activity 
 Seul l’organisateur peut lancer un film ou un épisode ; les autres participants peuvent consulter le catalogue. Une nouvelle sélection ouvre automatiquement la vue séance. Le bouton Catalogue permet de continuer à parcourir les titres sans modifier la séance, et Revenir à la séance retrouve le lecteur. **Ma liste** est personnelle et conservée sur l’appareil si le stockage local de Discord est disponible ; elle n’est pas synchronisée avec les favoris Jellyfin ou avec les autres appareils.
 
 Les affiches et fonds proviennent exclusivement du serveur Jellyfin configuré. Les images sont demandées en tailles limitées (affiches jusqu’à 320 × 480, épisodes 424 × 240, fonds 1440 × 810), chargées progressivement, et mises en cache en mémoire côté serveur (32 Mio maximum). Si Jellyfin ne possède pas d’affiche, le titre s’affiche à sa place. Aucun fournisseur d’images externe, aucune URL ni clé Jellyfin n'est exposée dans l’interface ; les références d’images sont opaques, temporaires et vérifiées à chaque demande contre la session et le vocal. Aucun changement de format, de résolution ou de débit vidéo n'est causé par cette refonte du catalogue.
+
+### Bibliothèque musicale Redify
+
+Dans l'Activity, sélectionne l'onglet configuré par `NAVIDROME_NAME` (par exemple Redify). L'accueil présente les albums récemment ajoutés, une sélection aléatoire, les genres disponibles et les playlists. Les onglets Albums, Artistes, Playlists et Titres proposent la recherche, la pagination et, selon la catégorie, des filtres et tris. Ouvre une fiche pour consulter ses titres ou les albums d'un artiste. Le bouton + ajoute à la file ; un album ou une playlist de 100 titres maximum peut être ajouté en entier ou dans un ordre aléatoire. La file partagée peut contenir 200 titres au maximum.
+
+Le lecteur permanent montre le morceau en cours, la pochette, la durée, la progression et les contrôles pause/reprise, suivant et arrêt. La file détaillée est accessible à tout instant. Le son reste lu dans le vocal par le bot Discord, pas dans le navigateur : tous les membres du vocal entendent la même lecture. Le volume se règle dans Discord côté utilisateur ; la barre de progression est informative, sans déplacement dans un morceau. Les playlists affichées sont celles auxquelles le compte Navidrome configuré a accès. Aucun changement de configuration n'est nécessaire pour une Activity déjà en fonctionnement. Le mode bot musical sans Activity reste disponible.
+
+Les pochettes sont chargées depuis Navidrome via les mêmes références temporaires privées que le catalogue vidéo (320 px, cache serveur borné). Les URL, clés et chemins de fichiers du serveur musical restent côté serveur. Les mises à jour de la progression ne reconstruisent pas la bibliothèque ; l'interface ne lance aucun flux audio supplémentaire.
 
 ### Fluidité et diagnostic (Debug)
 

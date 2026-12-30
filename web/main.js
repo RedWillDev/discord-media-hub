@@ -1,5 +1,6 @@
 import './style.css';
 import './redflix.css';
+import './redify.css';
 import {DiscordSDK} from '@discord/embedded-app-sdk';
 import Hls from 'hls.js';
 import {createCinemaDisplay} from './cinema-display.js';
@@ -9,6 +10,7 @@ import {createPlaybackSync} from './playback-sync.js';
 import {createPlayerDiagnostics,diagnosticRows} from './player-diagnostics.js';
 import {detectCapabilities,nextPlaybackStrategy} from './client-capabilities.js';
 import {createLibraryExplorer} from './library.js';
+import {createMusicExplorer} from './music-library.js';
 
 const $=id=>document.getElementById(id);
 const video=$('video');
@@ -77,15 +79,6 @@ function toggleDebug(open){
   if(debugTimer){clearInterval(debugTimer);debugTimer=null;}
   if(open){debugFetchedAt=0;void refreshDebug();debugTimer=setInterval(()=>void refreshDebug(),1500);}
 }
-function row(item,type,onClick,disabled=false) {
-  const b=document.createElement('button');b.type='button';b.className='media-row';b.disabled=disabled;
-  const icon=document.createElement('span');icon.className='tile-icon';icon.textContent=type==='movie'?'▶':'♫';
-  const detail=document.createElement('span');detail.className='details';
-  const title=document.createElement('strong');title.textContent=item.title;
-  const sub=document.createElement('small');sub.textContent=type==='movie'?[item.year,item.duration?fmt(item.duration):null].filter(Boolean).join(' · '):[item.artist,item.album].filter(Boolean).join(' · ');
-  detail.append(title,sub);const action=document.createElement('span');action.className='action';action.textContent=type==='movie'?'▶ Lancer':'+ Ajouter';
-  b.append(icon,detail,action);b.addEventListener('click',()=>act(onClick));return b;
-}
 async function act(fn){try{clearError();await fn();}catch(e){displayError(e.message);}}
 let libraryStarted=false,catalogScroll=0,appNames={cinema:'Jellyfin',music:'Navidrome'};
 let catalogStorage=null;try{catalogStorage=localStorage;}catch{}
@@ -100,11 +93,6 @@ function showWatch(value){
 }
 $('backToCatalog').addEventListener('click',()=>showWatch(false));
 $('returnToWatch').addEventListener('click',()=>{if(room?.item)showWatch(true);});
-async function searchSongs() {
-  const items=await api('/music/search?q='+encodeURIComponent($('songQuery').value));
-  $('songs').replaceChildren(...items.map(item=>row(item,'song',async()=>{await api('/music/add',{id:item.id});await refreshMusic();})));
-  if(!items.length)$('songs').textContent='Aucun résultat.';
-}
 function notice(message=''){$('trackNotice').textContent=message;$('trackNotice').hidden=!message;}
 function mediaPath(url,extension){
   const pattern=extension==='vtt'?/^\.\/media\/[A-Za-z0-9_-]{32}\.vtt$/:extension==='direct'?/^\.\/media\/[A-Za-z0-9_-]{32}\.(?:mp4|webm|mkv)$/:/^\.\/media\/[A-Za-z0-9_-]{32}\.m3u8$/;
@@ -254,25 +242,25 @@ async function refreshRoom(){
   if(old&&old.canControl!==next.canControl)library.refreshPermissions();
   library.setCurrent(next.item?.id||null);
 }
+const music=createMusicExplorer({document,api,assetPrefix:prefix,onError:e=>displayError(e.message),refreshState:refreshMusic,scrollTop:()=>window.scrollTo({top:0,behavior:'auto'})});
+let musicRequest=null;
 async function refreshMusic() {
-  const state=await api('/music/state');
-  $('currentSong').textContent=state.current?.title||'Silence pour l’instant';
-  $('currentArtist').textContent=state.current?[state.current.artist,state.current.album].filter(Boolean).join(' — '):'Ajoute un morceau depuis la bibliothèque.';
-  $('queueCount').textContent=String(state.queue.length);
-  $('queue').replaceChildren(...state.queue.map(item=>{const el=document.createElement('li');el.textContent=item.title+' — '+item.artist;return el;}));
+  if(!musicRequest)musicRequest=api('/music/state').then(state=>music.updateState(state)).finally(()=>{musicRequest=null;});
+  return musicRequest;
 }
 async function setTab(value){
   if(value!=='cinema'){void display.exit();toggleDebug(false);}
   tab=value;document.body.dataset.module=value;$('cinema').hidden=value!=='cinema';$('music').hidden=value!=='music';
   library.setVisible(value==='cinema'&&!$('catalogView').hidden);
   if(value==='cinema'&&!$('catalogView').hidden)ensureCatalog();
-  setText($('brandName'),appNames[value]);setText($('brandSubtitle'),value==='cinema'?'Cinéma partagé':'Musique partagée');
+  setText(document.querySelector('.brand-icon'),value==='music'?'♫':'▶');setText($('brandName'),appNames[value]);setText($('brandSubtitle'),value==='cinema'?'Cinéma partagé':'Musique partagée');
   for(const [id,v] of [['tabCinema','cinema'],['tabMusic','music']]){$(id).classList.toggle('active',value===v);$(id).setAttribute('aria-pressed',String(value===v));}
-  if(value==='music')await refreshMusic();else await refreshRoom();
+  music.setVisible(value==='music');
+  document.title=appNames[value]+' · Media Hub';
+  if(value==='music'){music.start();await refreshMusic();}else await refreshRoom();
 }
 $('tabCinema').addEventListener('click',()=>act(()=>setTab('cinema')));
 $('tabMusic').addEventListener('click',()=>act(()=>setTab('music')));
-$('songForm').addEventListener('submit',e=>{e.preventDefault();void act(searchSongs);});
 $('toggleVideo').addEventListener('click',()=>act(async()=>{
   if(!room?.item)return;
   if(room.playing&&autoplay.state().blocked){await autoplay.start({gesture:true});return;}
@@ -302,12 +290,10 @@ video.addEventListener('loadedmetadata',()=>{stopDirectTimer();if(video.videoHei
 video.addEventListener('canplay',()=>{if(fallbackChoice?.key===loadedKey&&!subtitleIndex)notice();if(failedStream?.key===loadedKey){failedStream=null;if($('error').textContent==='Erreur réseau. Nouvelle tentative avec vidéo originale.')clearError();}if(room)sync(room);});
 video.addEventListener('resize',()=>{if(video.videoHeight){$('videoQuality').textContent=video.videoHeight+'p';$('videoQuality').hidden=false;}});
 video.addEventListener('ended',()=>{if(room?.canControl&&room.playing)void api('/room/control',{action:'pause'}).catch(()=>{});});
-for(const button of document.querySelectorAll('[data-music]'))button.addEventListener('click',()=>act(async()=>{await api('/music/control',{action:button.dataset.music});await refreshMusic();}));
 async function init(){
   const config=await api('/config');
   appNames={cinema:config.names?.cinema||'Jellyfin',music:config.names?.music||'Navidrome'};
   setText($('brandName'),appNames.cinema);document.body.dataset.module='cinema';document.title=appNames.cinema+' · Media Hub';
-  $('musicServiceName').textContent=config.names?.music||'Navidrome';
   $('tabCinema').textContent=config.names?.cinema||'Cinéma';
   $('tabMusic').textContent=config.names?.music||'Musique';
   if(!config.cinema)throw new Error('Activity désactivée. Le bot musical reste disponible via /play.');

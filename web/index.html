@@ -102,20 +102,37 @@
           </div>
         </div>
       </section>
-      <section id="music" hidden>
-        <div class="music-grid">
-          <div class="catalog">
-            <div class="section-title"><h2>Bibliothèque audio</h2><span class="service"><i></i> <span id="musicServiceName">Navidrome</span></span></div>
-            <form id="songForm" class="search"><input id="songQuery" type="search" placeholder="Titre, artiste…" aria-label="Rechercher un morceau"><button class="secondary" type="submit">Rechercher</button></form>
-            <div id="songs" class="results" aria-live="polite"><p class="muted">Recherche un titre à ajouter au vocal.</p></div>
+      <section id="music" class="rd-app" hidden>
+        <div class="rd-layout">
+          <div class="rd-library">
+            <div class="rd-navigation">
+              <nav class="rd-tabs" aria-label="Bibliothèque musicale">
+                <button type="button" class="rd-nav active" data-rd-view="home" aria-current="page">Accueil</button>
+                <button type="button" class="rd-nav" data-rd-view="albums">Albums</button>
+                <button type="button" class="rd-nav" data-rd-view="artists">Artistes</button>
+                <button type="button" class="rd-nav" data-rd-view="playlists">Playlists</button>
+                <button type="button" class="rd-nav" data-rd-view="songs">Titres</button>
+              </nav>
+              <form id="rdSearch" class="rd-search"><span aria-hidden="true">⌕</span><input id="rdQuery" type="search" placeholder="Titre, album, artiste…" aria-label="Rechercher dans la musique" maxlength="120"><button type="submit">Rechercher</button></form>
+            </div>
+            <div id="rdContent" class="rd-content" aria-live="polite"></div>
+            <p id="rdNotice" class="rd-notice" role="status" hidden></p>
           </div>
-          <div class="player-panel music-player">
-            <p class="eyebrow">DANS TON SALON VOCAL</p>
-            <div class="album-art" aria-hidden="true"><div class="disc"><div></div></div></div>
-            <h2 id="currentSong">Silence pour l’instant</h2><p id="currentArtist" class="muted">Ajoute un morceau depuis la bibliothèque.</p>
-            <div class="music-controls"><button class="secondary" data-music="pause">Pause</button><button class="primary" data-music="resume">Reprendre</button><button class="secondary" data-music="skip">Suivant</button><button class="secondary" data-music="stop">Stop</button></div>
-            <div class="queue-head"><h3>File d’attente</h3><span id="queueCount">0</span></div><ol id="queue"></ol>
+          <aside id="rdQueuePanel" class="rd-queue-panel" aria-label="Lecture et file d’attente" hidden>
+            <div class="rd-queue-header"><div><p class="rd-kicker">SALON VOCAL</p><h2>En cours</h2></div><button id="rdCloseQueue" class="rd-icon" aria-label="Fermer la file" type="button">×</button></div>
+            <div id="rdNowArt" class="rd-now-art"></div>
+            <h3 id="rdNowTitle">Aucun titre</h3><p id="rdNowArtist" class="rd-muted">Ajoute un morceau depuis la bibliothèque.</p>
+            <div class="rd-queue-header rd-queue-heading"><h3>À suivre</h3><span id="rdQueueCount" class="rd-muted">0 titre</span></div>
+            <ol id="rdQueue" class="rd-queue-list"></ol>
+          </aside>
+        </div>
+        <div class="rd-dock" aria-label="Lecteur du salon vocal">
+          <div class="rd-dock-track"><div id="rdDockArt" class="rd-dock-art"></div><div class="rd-dock-info"><strong id="rdDockTitle">Aucun titre</strong><span id="rdDockArtist">Musique dans le vocal</span></div></div>
+          <div class="rd-dock-center">
+            <div class="rd-controls"><button id="rdStop" class="rd-icon" type="button" aria-label="Arrêter" title="Arrêter et vider la file" disabled>■</button><button id="rdPlay" class="rd-play" type="button" title="Pause / reprendre" aria-label="Pause" disabled>Ⅱ</button><button id="rdSkip" class="rd-icon" type="button" title="Titre suivant" aria-label="Titre suivant" disabled>▶|</button></div>
+            <div class="rd-progress"><span id="rdElapsed">0:00</span><progress id="rdProgress" max="1" value="0" aria-label="Progression du morceau"></progress><span id="rdDuration">0:00</span></div>
           </div>
+          <div class="rd-dock-side"><span id="rdStatus" class="rd-voice-status">En attente</span><button id="rdToggleQueue" type="button" class="rd-button rd-subtle" aria-expanded="false" aria-controls="rdQueuePanel">File <span id="rdDockCount">0</span></button></div>
         </div>
       </section>
     </main>

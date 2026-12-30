@@ -1,5 +1,5 @@
 import express from 'express';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomInt} from 'node:crypto';
 import {resolve} from 'node:path';
 import {Rooms} from './rooms.js';
 import {Tickets,serveHls} from './hls.js';
@@ -8,6 +8,7 @@ import {expectedReasons} from './playback-diagnostics.js';
 import {normalizeCapabilities,normalizeStrategy,probeNativePlayback} from './native-playback.js';
 import {Library,libraryOffset} from './library.js';
 import {Artwork} from './artwork.js';
+import {MusicLibrary,musicOffset} from './music-library.js';
 
 const SESSION_TTL=8*3600e3;
 const token=()=>randomBytes(32).toString('base64url');
@@ -16,7 +17,8 @@ function validQuery(q){return String(q||'').trim().slice(0,120);}
 function optionalTrack(value){if(value===undefined||value===null)return null;if(!Number.isSafeInteger(value)||value<0||value>65535)throw error('Piste invalide.',400);return value;}
 export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
   const app=express();app.disable('x-powered-by');
-  const rooms=new Rooms(),tickets=new Tickets(),sessions=new Map(),library=new Library(jellyfin),artwork=new Artwork(jellyfin);
+  const rooms=new Rooms(),tickets=new Tickets(),sessions=new Map(),library=new Library(jellyfin),artwork=new Artwork(jellyfin,{navidrome}),musicLibrary=new MusicLibrary(navidrome);
+  const musicArt=req=>id=>artwork.issueMusic(req.sessionId,id);
   const artFor=req=>(id,type,variant,tag)=>artwork.issue(req.sessionId,id,type,variant,tag);
   let totalAuth=0;
   app.use((req,res,next)=>{
@@ -91,8 +93,8 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
     res.json(await library.episodes(req.params.series,req.params.season,libraryOffset(req.query.offset),artFor(req)));
   });
   app.get('/api/art/:ticket',async(req,res)=>{
-    if(!config.cinema)throw error('Module désactivé.',404);
     const entry=artwork.get(req.params.ticket);
+    if(entry&&(entry.source==='music'?!config.music:!config.cinema))throw error('Module désactivé.',404);
     if(!entry)throw error('Image indisponible.',404);
     await check(entry.session);
     const image=await artwork.load(entry);
@@ -174,13 +176,33 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch}) {
   });
   app.get('/api/music/search',auth,async(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
-    const query=validQuery(req.query.q);res.json(query?await navidrome.search(query):[]);
+    const query=validQuery(req.query.q);res.json(query?(await navidrome.search(query)).map(track=>musicLibrary.track(track,musicArt(req))).filter(Boolean):[]);
   });
-  app.get('/api/music/state',auth,(req,res)=>res.json(bot.snapshot(req.session.channel)));
+  app.get('/api/music/library/home',auth,async(req,res)=>{
+    if(!config.music)throw error('Module musique désactivé.',404);
+    res.json(await musicLibrary.home(musicArt(req)));
+  });
+  app.get('/api/music/library/genres',auth,async(req,res)=>{
+    if(!config.music)throw error('Module musique désactivé.',404);
+    res.json(await musicLibrary.genres());
+  });
+  app.get('/api/music/library',auth,async(req,res)=>{
+    if(!config.music)throw error('Module musique désactivé.',404);
+    res.json(await musicLibrary.list(req.query.type,{q:validQuery(req.query.q),offset:musicOffset(req.query.offset),genre:validQuery(req.query.genre),sort:req.query.sort,issue:musicArt(req)}));
+  });
+  app.get('/api/music/library/:kind/:id',auth,async(req,res)=>{
+    if(!config.music)throw error('Module musique désactivé.',404);
+    res.json(await musicLibrary.details(req.params.kind,req.params.id,musicOffset(req.query.offset),musicArt(req)));
+  });
+  app.get('/api/music/state',auth,(req,res)=>{
+    if(!config.music)throw error('Module musique désactivé.',404);
+    res.json(musicLibrary.state(bot.snapshot(req.session.channel,200),musicArt(req)));
+  });
   app.post('/api/music/add',auth,async(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
-    const track=await navidrome.song(validateId(req.body?.id));
-    await bot.enqueue(req.session.user,req.session.channel,[track]);res.json({ok:true});
+    const tracks=await musicLibrary.enqueue(req.body?.kind??'song',req.body?.id);
+    if(req.body?.shuffle===true)for(let i=tracks.length-1;i>0;i--){const j=randomInt(i+1);[tracks[i],tracks[j]]=[tracks[j],tracks[i]];}
+    await bot.enqueue(req.session.user,req.session.channel,tracks);res.json({ok:true,count:tracks.length});
   });
   app.post('/api/music/control',auth,async(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);

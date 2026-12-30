@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.3.0 — Catalogues cinéma et musique immersifs.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.3.1 — Studio : une direction artistique commune pour le cinéma et la musique.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.3.0` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.3.1` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -155,6 +155,12 @@ Le backend sert le fichier original (Direct Play avec requêtes HTTP Range) ou l
 Le lecteur propose un mode agrandi (plein écran natif lorsque le client l'autorise, sinon agrandissement dans le cadre Discord), une barre de progression, des sauts de dix secondes pour l'organisateur, le volume local et les pistes audio/sous-titres propres à chaque spectateur. Échap permet de quitter le mode agrandi. Pour utiliser tout l'écran lorsque Discord bloque l'API plein écran, agrandis d'abord l'Activity avec les contrôles du client Discord s'ils sont disponibles. En mode agrandi, l’image occupe tout le cadre disponible en conservant ses proportions, sans découpage. Les commandes et le titre sont superposés sur des dégradés translucides, puis se masquent avec le curseur après trois secondes d’inactivité pendant la lecture. Bouge la souris, touche l’image ou utilise le clavier pour les faire réapparaître. Elles restent accessibles en pause, pendant une manipulation, si un menu ou le diagnostic est ouvert ou en cas d’erreur. Le bouton « Audio / ST » ouvre les pistes sans réduire la taille de l’image. Ce mode utilise seulement HTML/CSS/JavaScript : la source, le débit et les codecs ne changent pas.
 
 Les sous-titres texte sont convertis en WebVTT par Jellyfin et transmis via des références opaques, sans recharger la vidéo. Les pistes graphiques (PGS, VobSub…) sont désactivées : leur incrustation nécessiterait un réencodage vidéo. Choisir une piste audio recharge le flux individuel ; la lecture se resynchronise sur l’organisateur. La piste d’origine est copiée si possible. Sinon, seule la piste audio est convertie en AAC, jusqu’à 256 kbit/s et deux canaux. Le choix reste individuel et la vidéo n’est jamais réencodée. Aucun domaine ou identifiant Jellyfin n'est ajouté au navigateur.
+
+### Direction artistique Studio
+
+Les deux bibliothèques forment une même famille visuelle. RedFlix (« Projection ») utilise un graphite froid, un accent vermillon et de grandes images de films ; Redify (« Écoute ») associe un charbon chaud, un accent cuivre et des pochettes carrées. La forme des contenus est propre au média, mais la navigation, la recherche, les contrôles, les cartes, les filtres, les états d'erreur, les tailles et les espacements sont partagés dans `web/design-system.css`. Le lecteur vidéo utilise le même accent que RedFlix, y compris dans le mode agrandi, sans modifier la vidéo elle-même.
+
+La police **DM Sans**, distribuée sous SIL Open Font License 1.1, est intégrée localement (deux fichiers, régulier et gras, environ 112 Ko au total). Elle ne nécessite pas de connexion à un fournisseur de polices. La licence accompagne les fichiers distribués dans `DM-Sans-OFL.txt`. Échelle commune : 12 px pour les métadonnées, 13 px pour les actions, 14 px pour les titres de cartes et le texte courant, titres de sections et de pages fluides. Les composants interactifs ont des états d'activation, de désactivation et de focus visibles, et les catalogues s'adaptent à la largeur de l'Activity. Les styles restent indépendants des flux et du transcodage.
 
 ### Catalogue immersif RedFlix
 

@@ -1,3 +1,4 @@
+import './design-system.css';
 import './style.css';
 import './redflix.css';
 import './redify.css';

@@ -34,7 +34,10 @@ export function createMusicExplorer({document,api,assetPrefix,onError,refreshSta
   function detail(item){go({type:'detail',item,offset:0},true);}
   function card(item){
     const card=el('article','rd-card'),open=btn('', 'rd-card-open',()=>detail(item));
-    open.append(art(item,item.kind==='artist'?'rd-round':''),el('strong','rd-card-title',item.title),el('span','rd-card-meta',item.kind==='artist'?item.count+' albums':item.kind==='playlist'?item.count+' titres':[item.artist,item.year].filter(Boolean).join(' · ')||'Album'));
+    const info=el('span','rd-card-info');
+    info.append(el('strong','rd-card-title',item.title),el('span','rd-card-meta',item.kind==='artist'?item.count+' albums':item.kind==='playlist'?item.count+' titres':[item.artist,item.year].filter(Boolean).join(' · ')||'Album'));
+    open.append(art(item,item.kind==='artist'?'rd-round':''),info);
+    open.setAttribute('aria-label','Voir '+item.title);
     card.append(open);
     if(item.kind!=='artist'){
       const b=btn('+','rd-card-add',()=>add(item,b));b.title='Ajouter '+item.title+' à la file';b.setAttribute('aria-label',b.title);card.append(b);
@@ -43,8 +46,19 @@ export function createMusicExplorer({document,api,assetPrefix,onError,refreshSta
   }
   function section(title,items,type,{rail=false,more=null}={}){
     const node=el('section','rd-section'),head=el('div','rd-section-head');head.append(el('h2','',title));
-    if(more)head.append(btn('Tout afficher ›','rd-link',()=>go(more)));
-    const grid=el('div',rail?'rd-rail':'rd-card-grid');
+    const grid=el('div',rail?'rd-rail':'rd-card-grid'),nav=el('div','rd-row-nav');
+    if(more)nav.append(btn('Tout afficher ›','rd-link',()=>go(more)));
+    if(rail){
+      grid.setAttribute('aria-label',title);grid.tabIndex=0;
+      if(items.length>3){
+        const move=direction=>grid.scrollBy?.({left:direction*Math.max(160,(grid.clientWidth||600)*.85),behavior:'auto'});
+        const prev=btn('‹','rd-arrow',()=>move(-1)),next=btn('›','rd-arrow',()=>move(1));
+        prev.setAttribute('aria-label','Défiler vers la gauche');next.setAttribute('aria-label','Défiler vers la droite');prev.disabled=true;
+        grid.addEventListener('scroll',()=>{prev.disabled=grid.scrollLeft<=1;next.disabled=grid.scrollLeft+grid.clientWidth>=grid.scrollWidth-1;},{passive:true});
+        nav.append(prev,next);
+      }
+    }
+    if(more||rail&&items.length>3)head.append(nav);
     items.forEach(item=>grid.append(card(item)));node.append(head,items.length?grid:el('p','rd-empty','Aucun résultat.'));return node;
   }
   function trackRows(items,{offset=0,numbered=false}={}){
@@ -86,7 +100,7 @@ export function createMusicExplorer({document,api,assetPrefix,onError,refreshSta
     nodes.push(hero);
     if(data.partial)nodes.push(el('p','rd-muted','Certaines sections sont temporairement indisponibles.'));
     if(data.newest.length)nodes.push(section('Derniers ajouts',data.newest,'albums',{rail:true,more:{type:'albums',sort:'newest'}}));
-    if(genres.length){const genresSection=el('section','rd-section'),grid=el('div','rd-genres');genresSection.append(el('h2','','Explorer par genre'));genres.slice(0,12).forEach((g,i)=>{const b=btn(g.name,'rd-genre',()=>go({type:'albums',genre:g.name,offset:0}));b.dataset.tone=String(i%6);grid.append(b);});genresSection.append(grid);nodes.push(genresSection);}
+    if(genres.length){const genresSection=el('section','rd-section'),grid=el('div','rd-genres');genresSection.append(el('h2','','Explorer par genre'));genres.slice(0,16).forEach(g=>grid.append(btn(g.name,'rd-genre',()=>go({type:'albums',genre:g.name,offset:0}))));genresSection.append(grid);nodes.push(genresSection);}
     if(data.discover.length)nodes.push(section('Redécouvrir la bibliothèque',data.discover,'albums',{rail:true,more:{type:'albums',sort:'alphabeticalByName'}}));
     if(data.playlists.length)nodes.push(section('Playlists',data.playlists,'playlists',{rail:true,more:{type:'playlists'}}));
     content.replaceChildren(...nodes);
@@ -100,7 +114,7 @@ export function createMusicExplorer({document,api,assetPrefix,onError,refreshSta
     content.replaceChildren(...parts);
   }
   function catalog(data){
-    const head=el('div','rd-section-head');head.append(el('h2','rd-page-title',labels[view.type]+(view.q?' · '+view.q:view.genre?' · '+view.genre:'')),filterBar());
+    const head=el('div','rd-catalog-heading');head.append(el('h2','rd-page-title',labels[view.type]+(view.q?' · '+view.q:view.genre?' · '+view.genre:'')),filterBar());
     const body=view.type==='songs'?trackRows(data.items,{offset:data.offset}):section('',data.items,view.type);
     if(view.type!=='songs')body.firstChild.remove();
     content.replaceChildren(head,body,pagination(data));

@@ -83,9 +83,11 @@ export function createLibraryExplorer({document,api,canControl,onSelect,onError,
   }
   function hero(item,{featured=false}={}){
     const wrapper=el('article','rf-hero '+(featured?'rf-featured':'rf-detail-hero'));
-    if(!item){const inner=el('div','rf-hero-content');inner.append(el('h2','rf-hero-title','Le cinéma, ensemble'),el('p','rf-hero-overview','Ta bibliothèque est prête à être explorée.'));wrapper.append(inner);return wrapper;}
-    const picture=artwork(item,item.backdrop||item.poster,'rf-hero-art'+(!item.backdrop?' rf-hero-poster':''),'high');
-    wrapper.append(picture,el('div','rf-hero-scrim'));
+    if(!item){wrapper.classList.toggle('rf-hero-empty',true);const inner=el('div','rf-hero-content');inner.append(el('h2','rf-hero-title','Le cinéma, ensemble'),el('p','rf-hero-overview','Ta bibliothèque est prête à être explorée.'));wrapper.append(inner);return wrapper;}
+    if(artPath(item.backdrop||item.poster,assetPrefix)){
+      const picture=artwork(item,item.backdrop||item.poster,'rf-hero-art'+(!item.backdrop?' rf-hero-poster':''),'high');
+      wrapper.append(picture,el('div','rf-hero-scrim'));
+    }else wrapper.classList.toggle('rf-hero-no-art',true);
     const content=el('div','rf-hero-content');
     if(featured)content.append(el('p','rf-featured-label','À découvrir'));
     content.append(el('h2','rf-hero-title',item.title));
@@ -108,7 +110,7 @@ export function createLibraryExplorer({document,api,canControl,onSelect,onError,
     rail.setAttribute('aria-label',section.title);rail.tabIndex=0;
     const move=direction=>rail.scrollBy?.({left:direction*Math.max(160,(rail.clientWidth||600)*.85),behavior:'auto'});
     const prev=button('rf-arrow','‹',()=>move(-1)),more=button('rf-arrow','›',()=>move(1));prev.setAttribute('aria-label','Défiler vers la gauche');more.setAttribute('aria-label','Défiler vers la droite');
-    nav.append(button('rf-see-all','Tout voir ›',()=>void openCatalog(section.type,{sort:section.sort,genre:section.genre||''})));
+    nav.append(button('rf-see-all','Tout afficher ›',()=>void openCatalog(section.type,{sort:section.sort,genre:section.genre||''})));
     if(section.items.length>3){prev.disabled=true;nav.append(prev,more);rail.addEventListener('scroll',()=>{prev.disabled=rail.scrollLeft<=1;more.disabled=rail.scrollLeft+rail.clientWidth>=rail.scrollWidth-1;},{passive:true});}
     heading.append(h,nav);rail.append(...section.items.map(card));block.append(heading,rail);return block;
   }

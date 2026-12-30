@@ -180,7 +180,7 @@ export function createMusicExplorer({document,api,assetPrefix,onError,refreshSta
     for(const button of document.querySelectorAll('[data-rd-view]')){const active=button.dataset.rdView===view.type;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
     $('rdQuery').value=view.q||'';if(visible)scrollTop();void load();
   }
-  function toggleQueue(open){queueOpen=open;$('rdQueuePanel').hidden=!open;$('rdToggleQueue').setAttribute('aria-expanded',String(open));}
+  function toggleQueue(open){queueOpen=open;$('rdQueuePanel').hidden=!open;$('rdToggleQueue').setAttribute('aria-expanded',String(open));(open?$('rdCloseQueue'):$('rdToggleQueue')).focus?.({preventScroll:true});}
   function queueMenu(item,i){
     menu(item.title,[['play','Lire maintenant',()=>command('queue_play',{queueId:item.queueId})],...(i>0?[['nextQueue','Écouter ensuite',()=>command('queue_next',{queueId:item.queueId})],['up','Monter dans la file',()=>command('queue_up',{queueId:item.queueId})]]:[]),...(i<state.queue.length-1?[['down','Descendre dans la file',()=>command('queue_down',{queueId:item.queueId})]]:[]),['trash','Retirer de la file',()=>command('queue_remove',{queueId:item.queueId})]]);
   }
@@ -191,7 +191,7 @@ export function createMusicExplorer({document,api,assetPrefix,onError,refreshSta
       currentKey=key;const item=next.current;
       $('rdDockArt').replaceChildren(art(item));$('rdNowArt').replaceChildren(art(item));
       for(const name of ['rdDockTitle','rdNowTitle'])setText($(name),item?.title||'Aucun titre');
-      setText($('rdDockArtist'),item?.artist||'Musique dans le vocal');setText($('rdNowArtist'),item?[item.artist,item.album].filter(Boolean).join(' · '):'Choisis un morceau depuis la bibliothèque.');
+      setText($('rdDockArtist'),item?.artist||'Musique dans le vocal');$('rdDockTitle').title=item?.title||'';$('rdDockArtist').title=item?.artist||'';setText($('rdNowArtist'),item?[item.artist,item.album].filter(Boolean).join(' · '):'Choisis un morceau depuis la bibliothèque.');
     }
     markPlaying();
     const nextQueue=JSON.stringify(next.queue);
@@ -206,7 +206,7 @@ export function createMusicExplorer({document,api,assetPrefix,onError,refreshSta
       }));
       if(!next.queue.length)$('rdQueue').append(el('li','rd-empty','La file est vide.'));
     }
-    setText($('rdQueueCount'),next.queueCount+' titre'+(next.queueCount===1?'':'s'));setText($('rdDockCount'),String(next.queueCount));
+    setText($('rdQueueCount'),next.queueCount+' titre'+(next.queueCount===1?'':'s'));setText($('rdDockCount'),String(next.queueCount));$('rdToggleQueue').setAttribute('aria-label','File d’attente : '+next.queueCount+' titre'+(next.queueCount===1?'':'s'));
     const duration=next.current?.duration||0,time=duration?Math.min(next.position,duration):next.position;
     $('rdProgress').max=duration||1;$('rdProgress').value=duration?time:0;setText($('rdElapsed'),fmt(time));setText($('rdDuration'),fmt(duration));
     const paused=['paused','autopaused'].includes(next.status),playing=next.status==='playing',repeat=next.repeat||'off';
@@ -229,6 +229,7 @@ export function createMusicExplorer({document,api,assetPrefix,onError,refreshSta
   for(const button of document.querySelectorAll('[data-rd-view]'))button.addEventListener('click',()=>go({type:button.dataset.rdView}));
   $('rdSearch').addEventListener('submit',e=>{e.preventDefault();const q=$('rdQuery').value.trim();go(q?{type:'search',q}:{type:'home'});});
   $('rdToggleQueue').addEventListener('click',()=>toggleQueue(!queueOpen));$('rdCloseQueue').addEventListener('click',()=>toggleQueue(false));
+  $('rdQueuePanel').addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();toggleQueue(false);}});
   $('rdPlay').addEventListener('click',()=>command(['paused','autopaused'].includes(state.status)?'resume':'pause'));$('rdSkip').addEventListener('click',()=>command('skip'));$('rdStop').addEventListener('click',()=>command('stop'));
   $('rdPrevious').addEventListener('click',()=>command('previous'));$('rdShuffle').addEventListener('click',()=>command('shuffle'));
   $('rdRepeat').addEventListener('click',()=>command('repeat',{mode:({off:'all',all:'one',one:'off'})[state.repeat||'off']}));

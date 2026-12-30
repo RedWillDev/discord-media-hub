@@ -109,6 +109,7 @@ test('Interface : navigation album, recherche, sélection, dock et file sans rec
     querySelector(selector){return this.children.map(c=>c.className.split(' ').includes(selector.slice(1))?c:c.querySelector(selector)).find(Boolean);}
     showModal(){this.open=true;}close(){this.open=false;}
     prepend(item){item.parent=this;this.children.unshift(item);}
+    focus(){this.focused=true;}
     click(){this.handlers.click?.();}
   }
   const elements=new Map(),tabs=['home','albums','artists','playlists','songs'].map(type=>Object.assign(new Element('button'),{dataset:{rdView:type}}));
@@ -133,6 +134,6 @@ test('Interface : navigation album, recherche, sélection, dock et file sans rec
   find(get('rdActionList'),e=>e.textContent==='Écouter ensuite').parent.click();await tick();assert.deepEqual(calls.at(-1).body,{kind:'song',id:'s1',mode:'next'});
   get('rdRepeat').click();await tick();assert.deepEqual(calls.at(-1).body,{action:'repeat',mode:'all'});
   find(get('rdQueue'),e=>e.title==='Lire Morceau maintenant').click();await tick();assert.deepEqual(calls.at(-1).body,{action:'queue_play',queueId:queuedTrack.queueId});
-  get('rdToggleQueue').click();assert.equal(get('rdQueuePanel').hidden,false);get('rdPlay').click();await tick();assert.deepEqual(calls.at(-1).body,{action:'pause'});
+  get('rdToggleQueue').click();assert.equal(get('rdQueuePanel').hidden,false);assert.equal(get('rdCloseQueue').focused,true);assert.match(get('rdToggleQueue').attributes['aria-label'],/1 titre/);get('rdQueuePanel').handlers.keydown({key:'Escape',preventDefault(){}});assert.equal(get('rdQueuePanel').hidden,true);assert.equal(get('rdToggleQueue').focused,true);get('rdPlay').click();await tick();assert.deepEqual(calls.at(-1).body,{action:'pause'});
   get('rdQuery').value='Morceau';get('rdSearch').handlers.submit({preventDefault(){}});await tick();assert.ok(calls.at(-1).path.includes('type=search'));assert.ok(find(get('rdContent'),e=>e.textContent==='Morceau'));assert.deepEqual(errors,[]);
 });

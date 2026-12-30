@@ -118,10 +118,9 @@
               <form id="rdSearch" class="rd-search" role="search"><span class="mh-search-icon" aria-hidden="true"></span><input id="rdQuery" type="search" placeholder="Titre, album, artiste…" aria-label="Rechercher dans la musique" maxlength="120"><button type="submit">Rechercher</button></form>
             </div>
             <div id="rdContent" class="rd-content" aria-live="polite"></div>
-            <p id="rdNotice" class="rd-notice" role="status" hidden></p>
           </div>
           <aside id="rdQueuePanel" class="rd-queue-panel" aria-label="Lecture et file d’attente" hidden>
-            <div class="rd-queue-header"><div><p class="rd-kicker">SALON VOCAL</p><h2>En cours</h2></div><button id="rdCloseQueue" class="rd-icon" aria-label="Fermer la file" type="button"></button></div>
+            <div class="rd-queue-header"><div><p class="rd-kicker">SALON VOCAL</p><h2 class="rd-queue-full-title">En cours</h2><h2 class="rd-queue-mini-title">File d’attente</h2></div><button id="rdCloseQueue" class="rd-icon" aria-label="Fermer la file" type="button"></button></div>
             <div id="rdNowArt" class="rd-now-art"></div>
             <h3 id="rdNowTitle">Aucun titre</h3><p id="rdNowArtist" class="rd-muted">Ajoute un morceau depuis la bibliothèque.</p>
             <div class="rd-queue-header rd-queue-heading"><h3>À suivre</h3><div class="rd-queue-tools"><span id="rdQueueCount" class="rd-muted">0 titre</span><button id="rdClear" type="button" class="rd-track-more" aria-label="Vider la file" disabled></button></div></div>
@@ -141,8 +140,9 @@
             </div>
             <div class="rd-progress"><span id="rdElapsed">0:00</span><progress id="rdProgress" max="1" value="0" aria-label="Progression du morceau"></progress><span id="rdDuration">0:00</span></div>
           </div>
-          <div class="rd-dock-side"><span id="rdStatus" class="rd-voice-status">En attente</span><button id="rdToggleQueue" type="button" class="rd-button rd-subtle" aria-expanded="false" aria-controls="rdQueuePanel"><span>File</span> <span id="rdDockCount">0</span></button></div>
+          <div class="rd-dock-side"><span id="rdStatus" class="rd-voice-status">En attente</span><button id="rdToggleQueue" type="button" class="rd-button rd-subtle" aria-expanded="false" aria-controls="rdQueuePanel" aria-label="File d’attente"><span class="rd-queue-button-label">File</span> <span id="rdDockCount">0</span></button></div>
         </div>
+        <p id="rdNotice" class="rd-notice" role="status" hidden></p>
         <dialog id="rdActions" class="rd-action-dialog" aria-labelledby="rdActionTitle">
           <div class="rd-queue-header"><h2 id="rdActionTitle">Options de lecture</h2><button id="rdActionClose" class="rd-icon" type="button" aria-label="Fermer les options"></button></div>
           <div id="rdActionList" class="rd-action-list"></div>

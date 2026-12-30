@@ -41,6 +41,7 @@ export function readConfig(env = process.env) {
   const guildId=snowflake('DISCORD_GUILD_ID');
   const secret=cinema?required('DISCORD_CLIENT_SECRET'):'';
   const roleId=snowflake('DISCORD_ALLOWED_ROLE_ID',true);
+  const adminUserId=snowflake('DISCORD_ADMIN_USER_ID',true);
   let jellyfin=null;
   if(cinema){
     const apiKey=env.JELLYFIN_API_KEY?.trim()||'';
@@ -54,5 +55,5 @@ export function readConfig(env = process.env) {
   }
   const navidrome=music?{url:url('NAVIDROME_URL'),apiKey:env.NAVIDROME_API_KEY?.trim(),username:env.NAVIDROME_USER?.trim(),password:env.NAVIDROME_PASSWORD}:null;
   if(navidrome&&!navidrome.apiKey&&(!navidrome.username||!navidrome.password))fail('Navidrome : renseigne NAVIDROME_API_KEY ou NAVIDROME_USER et NAVIDROME_PASSWORD.');
-  return {token,clientId,guildId,secret,roleId,port,cinema,music,names,dashboard,jellyfin,navidrome};
+  return {token,clientId,guildId,secret,roleId,adminUserId,port,cinema,music,names,dashboard,jellyfin,navidrome};
 }

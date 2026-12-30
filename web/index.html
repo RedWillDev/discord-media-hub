@@ -19,6 +19,7 @@
       <nav class="tabs" aria-label="Modules">
         <button id="tabCinema" class="tab active" aria-pressed="true">Cinéma</button>
         <button id="tabMusic" class="tab" aria-pressed="false">Musique</button>
+        <button id="tabAdmin" class="tab" aria-pressed="false" hidden>Administration</button>
       </nav>
       <section id="cinema">
         <div id="catalogView" class="rf-library">
@@ -82,11 +83,11 @@
                 <span id="duration" class="mono">0:00</span>
               </div>
               <div class="controlbar">
-                <button id="back10" class="icon-control" title="Reculer de 10 secondes" aria-label="Reculer de 10 secondes" disabled>↶ 10</button>
+                <button id="back10" class="icon-control" title="Reculer de 10 secondes" aria-label="Reculer de 10 secondes" disabled>10</button>
                 <button id="toggleVideo" class="primary play-button" disabled>Lecture</button>
-                <button id="forward10" class="icon-control" title="Avancer de 10 secondes" aria-label="Avancer de 10 secondes" disabled>10 ↷</button>
+                <button id="forward10" class="icon-control" title="Avancer de 10 secondes" aria-label="Avancer de 10 secondes" disabled>10</button>
                 <div class="control-spacer"></div>
-                <button id="mute" class="icon-control" aria-label="Couper le son" aria-pressed="false" title="Couper le son">🔊</button>
+                <button id="mute" class="icon-control" aria-label="Couper le son" aria-pressed="false" title="Couper le son"></button>
                 <label class="volume"><input id="volume" type="range" min="0" max="1" value="1" step=".05" aria-label="Volume"></label>
                 <button id="playerSettings" class="secondary player-settings-toggle" type="button" aria-expanded="false" aria-controls="trackSettings" title="Pistes audio et sous-titres">Audio / ST</button>
                 <button id="debugToggle" class="secondary" aria-expanded="false" disabled>Debug</button>
@@ -120,22 +121,45 @@
             <p id="rdNotice" class="rd-notice" role="status" hidden></p>
           </div>
           <aside id="rdQueuePanel" class="rd-queue-panel" aria-label="Lecture et file d’attente" hidden>
-            <div class="rd-queue-header"><div><p class="rd-kicker">SALON VOCAL</p><h2>En cours</h2></div><button id="rdCloseQueue" class="rd-icon" aria-label="Fermer la file" type="button">×</button></div>
+            <div class="rd-queue-header"><div><p class="rd-kicker">SALON VOCAL</p><h2>En cours</h2></div><button id="rdCloseQueue" class="rd-icon" aria-label="Fermer la file" type="button"></button></div>
             <div id="rdNowArt" class="rd-now-art"></div>
             <h3 id="rdNowTitle">Aucun titre</h3><p id="rdNowArtist" class="rd-muted">Ajoute un morceau depuis la bibliothèque.</p>
-            <div class="rd-queue-header rd-queue-heading"><h3>À suivre</h3><span id="rdQueueCount" class="rd-muted">0 titre</span></div>
+            <div class="rd-queue-header rd-queue-heading"><h3>À suivre</h3><div class="rd-queue-tools"><span id="rdQueueCount" class="rd-muted">0 titre</span><button id="rdClear" type="button" class="rd-track-more" aria-label="Vider la file" disabled></button></div></div>
             <ol id="rdQueue" class="rd-queue-list"></ol>
           </aside>
         </div>
         <div class="rd-dock" aria-label="Lecteur du salon vocal">
           <div class="rd-dock-track"><div id="rdDockArt" class="rd-dock-art"></div><div class="rd-dock-info"><strong id="rdDockTitle">Aucun titre</strong><span id="rdDockArtist">Musique dans le vocal</span></div></div>
           <div class="rd-dock-center">
-            <div class="rd-controls"><button id="rdStop" class="rd-icon" type="button" aria-label="Arrêter" title="Arrêter et vider la file" disabled>■</button><button id="rdPlay" class="rd-play" type="button" title="Pause / reprendre" aria-label="Pause" disabled>Ⅱ</button><button id="rdSkip" class="rd-icon" type="button" title="Titre suivant" aria-label="Titre suivant" disabled>▶|</button></div>
+            <div class="rd-controls">
+              <button id="rdShuffle" class="rd-icon" type="button" aria-label="Mélanger la file" disabled></button>
+              <button id="rdPrevious" class="rd-icon" type="button" aria-label="Précédent" disabled></button>
+              <button id="rdPlay" class="rd-play" type="button" aria-label="Lecture" disabled></button>
+              <button id="rdSkip" class="rd-icon" type="button" aria-label="Titre suivant" disabled></button>
+              <button id="rdRepeat" class="rd-icon" type="button" aria-label="Répétition" aria-pressed="false" disabled></button>
+              <button id="rdStop" class="rd-icon" type="button" aria-label="Arrêter" disabled></button>
+            </div>
             <div class="rd-progress"><span id="rdElapsed">0:00</span><progress id="rdProgress" max="1" value="0" aria-label="Progression du morceau"></progress><span id="rdDuration">0:00</span></div>
           </div>
-          <div class="rd-dock-side"><span id="rdStatus" class="rd-voice-status">En attente</span><button id="rdToggleQueue" type="button" class="rd-button rd-subtle" aria-expanded="false" aria-controls="rdQueuePanel">File <span id="rdDockCount">0</span></button></div>
+          <div class="rd-dock-side"><span id="rdStatus" class="rd-voice-status">En attente</span><button id="rdToggleQueue" type="button" class="rd-button rd-subtle" aria-expanded="false" aria-controls="rdQueuePanel"><span>File</span> <span id="rdDockCount">0</span></button></div>
         </div>
+        <dialog id="rdActions" class="rd-action-dialog" aria-labelledby="rdActionTitle">
+          <div class="rd-queue-header"><h2 id="rdActionTitle">Options de lecture</h2><button id="rdActionClose" class="rd-icon" type="button" aria-label="Fermer les options"></button></div>
+          <div id="rdActionList" class="rd-action-list"></div>
+        </dialog>
       </section>
+      <section id="admin" class="ad-page" hidden>
+        <div class="ad-heading"><div><h2>Administration</h2><p>Gérer les accès au bot et aux bibliothèques.</p></div><button id="adRefresh" class="ad-button">Actualiser</button></div>
+        <p id="adNotice" role="status" class="ad-notice" hidden></p>
+        <section class="ad-card"><div class="ad-section-heading"><h3>Accès globaux</h3><span id="adGlobalStatus" class="ad-state"></span></div><div id="adGlobal"></div></section>
+        <section class="ad-card"><div class="ad-section-heading"><h3>Serveurs Discord</h3></div><p class="ad-muted">Invite d’abord le bot sur un serveur, puis autorise-le ici.</p><div id="adGuilds"></div></section>
+        <section class="ad-card"><div class="ad-section-heading"><h3>Autorisations par rôle</h3></div><p class="ad-muted">La permission Bot conditionne les deux modules. Une interdiction de rôle prime sur une autorisation de rôle. Une règle utilisateur explicite prime sur les rôles.</p><div id="adRoles"></div></section>
+        <section class="ad-card"><div class="ad-section-heading"><h3>Autorisations individuelles</h3></div>
+          <div class="ad-search-actions"><input id="adMemberSearch" type="search" placeholder="Chercher un membre" aria-label="Chercher un membre"><form id="adAddUser"><input id="adUserId" inputmode="numeric" placeholder="ID utilisateur Discord" aria-label="ID utilisateur Discord" maxlength="20"><button class="ad-button" type="submit">Sélectionner</button></form></div>
+          <div class="ad-member-grid"><div id="adUsers"></div><div id="adUserEditor"></div></div>
+        </section>
+      </section>
+      <section id="accessDenied" class="ad-locked" hidden><h2>Accès restreint</h2><p>Le propriétaire du bot n’a pas autorisé ton accès. Les autorisations sont vérifiées automatiquement.</p></section>
     </main>
     <footer><span>Serveur privé</span><span id="footerNote">Les flux sont fournis par votre serveur.</span></footer>
   </div>

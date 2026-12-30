@@ -69,9 +69,9 @@ test('Pochettes Navidrome : références par session, cache commun, validation i
   art.revokeSession('a');assert.equal(art.get(first.slice(6)),null);
 });
 test('API Activity : catalogue, ajout par groupe et aléatoire, file complète et images protégés par le vocal',async t=>{
-  const {nav}=fixture();let inVoice=true,queued=[],action;
+  const {nav}=fixture();let inVoice=true,queued=[],action,mode,options;
   const config={clientId:'123',secret:'private',guildId:'guild1',roleId:'',cinema:true,music:true},channel='123456789012345678';
-  const bot={client:{isReady:()=>true},present:()=>inVoice,authorized:async()=>{},snapshot:(c,limit)=>{assert.equal(c,channel);assert.equal(limit,200);return {current:song,queue:[song2],queueCount:1,status:'playing',position:12};},enqueue:async(u,c,tracks)=>{assert.equal(u,'host');assert.equal(c,channel);queued=tracks;},control:async(u,c,a)=>{action=a;}};
+  const bot={client:{isReady:()=>true},present:()=>inVoice,authorized:async()=>{},snapshot:(c,limit)=>{assert.equal(c,channel);assert.equal(limit,200);return {current:song,queue:[song2],queueCount:1,status:'playing',position:12};},enqueue:async(u,c,tracks,m)=>{assert.equal(u,'host');assert.equal(c,channel);queued=tracks;mode=m;},control:async(u,c,a,o)=>{action=a;options=o;}};
   const {app,close}=createApp({config,bot,navidrome:nav,fetcher:activityFetcher(config,channel,async url=>url.endsWith('oauth2/token')?Response.json({access_token:'oauth'}):Response.json({id:'host'}))});
   const server=app.listen(0,'127.0.0.1');t.after(()=>{close();server.close();});await new Promise(r=>server.once('listening',r));const root='http://127.0.0.1:'+server.address().port;
   const call=(path,body,session)=>fetch(root+path,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'content-type':'application/json'}),...(session?{authorization:'Bearer '+session}:{})},body:body===undefined?undefined:JSON.stringify(body)});
@@ -82,7 +82,10 @@ test('API Activity : catalogue, ajout par groupe et aléatoire, file complète e
   const imagePath='/api/'+home.newest[0].art.slice(2);
   const image=await call(imagePath);assert.equal(image.status,200);assert.equal(image.headers.get('content-disposition'),null);assert.deepEqual(Buffer.from(await image.arrayBuffer()),jpeg);
   const state=await (await call('/api/music/state',undefined,session)).json();assert.equal(state.current.art,home.newest[0].art);assert.equal(state.position,12);
-  assert.equal((await call('/api/music/add',{kind:'playlist',id:'p1',shuffle:true},session)).status,200);assert.deepEqual(queued.map(s=>s.id).sort(),['s1','s2']);
+  assert.equal((await call('/api/music/add',{kind:'playlist',id:'p1',shuffle:true},session)).status,200);assert.deepEqual(queued.map(s=>s.id).sort(),['s1','s2']);assert.equal(mode,'append');
+  assert.equal((await call('/api/music/add',{kind:'song',id:'s2',mode:'now'},session)).status,200);assert.equal(mode,'now');
+  assert.equal((await call('/api/music/add',{kind:'song',id:'s2',mode:'invalid'},session)).status,400);
+  assert.equal((await call('/api/music/control',{action:'queue_play',queueId:'a'.repeat(24)},session)).status,200);assert.equal(action,'queue_play');assert.equal(options.queueId,'a'.repeat(24));
   assert.equal((await call('/api/music/control',{action:'pause'},session)).status,200);assert.equal(action,'pause');
   inVoice=false;assert.equal((await call(imagePath)).status,403);assert.equal((await call('/api/music/library/home',undefined,session)).status,403);
   inVoice=true;await call('/api/logout',{},session);assert.equal((await call(imagePath)).status,404);
@@ -103,10 +106,13 @@ test('Interface : navigation album, recherche, sélection, dock et file sans rec
     remove(){this.parent.children=this.parent.children.filter(c=>c!==this);}
     get firstChild(){return this.children[0];}
     querySelectorAll(){return this.children.flatMap(c=>[...(c.dataset.songId?[c]:[]),...c.querySelectorAll()]);}
+    querySelector(selector){return this.children.map(c=>c.className.split(' ').includes(selector.slice(1))?c:c.querySelector(selector)).find(Boolean);}
+    showModal(){this.open=true;}close(){this.open=false;}
+    prepend(item){item.parent=this;this.children.unshift(item);}
     click(){this.handlers.click?.();}
   }
   const elements=new Map(),tabs=['home','albums','artists','playlists','songs'].map(type=>Object.assign(new Element('button'),{dataset:{rdView:type}}));
-  const document={createElement:tag=>new Element(tag),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element('div'));return elements.get(id);},querySelectorAll:()=>tabs};
+  const document={createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element('div'));return elements.get(id);},querySelectorAll:()=>tabs};
   const get=id=>document.getElementById(id),find=(root,match)=>match(root)?root:root.children.map(c=>find(c,match)).find(Boolean);
   const art='./art/'+'x'.repeat(32),a={kind:'album',id:'a1',title:'Album',artist:'Artiste',count:2,art},s={kind:'song',id:'s1',title:'Morceau',artist:'Artiste',album:'Album',duration:185,art};
   const calls=[],api=async(path,body)=>{calls.push({path,body});if(path.endsWith('/home'))return {newest:[a],discover:[],genres:[{name:'Rock'}],playlists:[]};if(path.includes('/album/a1'))return {item:a,items:[s],total:1,offset:0,limit:50,hasMore:false};if(path.includes('/music/add'))return {count:1};if(path.includes('type=search'))return {albums:[a],artists:[],songs:[s],playlists:[]};return {items:[a],offset:0,limit:30,hasMore:false};};
@@ -116,12 +122,17 @@ test('Interface : navigation album, recherche, sélection, dock et file sans rec
   assert.ok(find(get('rdContent'),e=>e.textContent==='Album'));
   find(get('rdContent'),e=>e.textContent==='Voir l’album').click();await tick();
   assert.ok(calls.at(-1).path.includes('/album/a1'));
-  find(get('rdContent'),e=>e.tagName==='button'&&e.title==='Ajouter Morceau').click();await tick();
-  assert.deepEqual(calls.at(-1).body,{kind:'song',id:'s1'});
-  ui.updateState({current:s,queue:[s],queueCount:1,status:'playing',position:10});
+  find(get('rdContent'),e=>e.tagName==='button'&&e.title==='Lire Morceau').click();await tick();
+  assert.deepEqual(calls.at(-1).body,{kind:'song',id:'s1',mode:'now'});
+  const queuedTrack={...s,queueId:'a'.repeat(24)};ui.updateState({current:s,queue:[queuedTrack],queueCount:1,status:'playing',position:10,repeat:'off'});
   const queue=get('rdQueue').children[0],dock=get('rdDockArt').children[0];
-  ui.updateState({current:s,queue:[s],queueCount:1,status:'playing',position:18});
+  ui.updateState({current:s,queue:[queuedTrack],queueCount:1,status:'playing',position:18,repeat:'off'});
   assert.equal(get('rdQueue').children[0],queue);assert.equal(get('rdDockArt').children[0],dock);assert.equal(get('rdProgress').value,18);assert.equal(get('rdDockTitle').textContent,'Morceau');
+  assert.equal(get('rdPlay').children[0].tagName,'svg');assert.ok(find(get('rdContent'),e=>e.tagName==='button'&&e.title==='Mettre en pause Morceau'));
+  find(get('rdContent'),e=>e.title==='Options pour Morceau').click();assert.equal(get('rdActions').open,true);
+  find(get('rdActionList'),e=>e.textContent==='Écouter ensuite').parent.click();await tick();assert.deepEqual(calls.at(-1).body,{kind:'song',id:'s1',mode:'next'});
+  get('rdRepeat').click();await tick();assert.deepEqual(calls.at(-1).body,{action:'repeat',mode:'all'});
+  find(get('rdQueue'),e=>e.title==='Lire Morceau maintenant').click();await tick();assert.deepEqual(calls.at(-1).body,{action:'queue_play',queueId:queuedTrack.queueId});
   get('rdToggleQueue').click();assert.equal(get('rdQueuePanel').hidden,false);get('rdPlay').click();await tick();assert.deepEqual(calls.at(-1).body,{action:'pause'});
   get('rdQuery').value='Morceau';get('rdSearch').handlers.submit({preventDefault(){}});await tick();assert.ok(calls.at(-1).path.includes('type=search'));assert.ok(find(get('rdContent'),e=>e.textContent==='Morceau'));assert.deepEqual(errors,[]);
 });

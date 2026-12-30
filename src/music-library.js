@@ -1,4 +1,5 @@
 import {MediaError,validateId} from './media.js';
+import {queueId,validRepeat} from './music-queue.js';
 
 const array=value=>Array.isArray(value)?value:[];
 const label=(value,max=180)=>String(value??'').replace(/https?:\/\/\S+/gi,'').replace(/[\r\n\x00-\x1f]+/g,' ').trim().slice(0,max);
@@ -87,6 +88,6 @@ export class MusicLibrary {
     return songs.map(s=>this.nav.track(s));
   }
   state(snapshot,issue){
-    return {current:this.track(snapshot.current,issue),queue:array(snapshot.queue).slice(0,200).map(s=>this.track(s,issue)).filter(Boolean),queueCount:number(snapshot.queueCount),position:number(snapshot.position),status:['playing','paused','autopaused','buffering'].includes(snapshot.status)?snapshot.status:'idle'};
+    return {current:this.track(snapshot.current,issue),queue:array(snapshot.queue).slice(0,200).flatMap(s=>{const track=this.track(s,issue);return track?[{...track,queueId:queueId(s.queueId)?s.queueId:null}]:[];}),repeat:validRepeat(snapshot.repeat)?snapshot.repeat:'off',hasPrevious:snapshot.hasPrevious===true,queueCount:number(snapshot.queueCount),position:number(snapshot.position),status:['playing','paused','autopaused','buffering'].includes(snapshot.status)?snapshot.status:'idle'};
   }
 }

@@ -72,10 +72,11 @@ export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
   const closed=()=>abort.abort();
   res.once('close',closed);
   let monitor=null,checking=false;
-  if(direct){monitor=setInterval(async()=>{if(checking)return;checking=true;try{await check(entry.session);if(rooms.get(session.roomKey??session.channel).mediaVersion!==entry.version||session.playback!==playback||!tickets.get(req.params.ticket))throw new Error('Flux remplacé');}catch{abort.abort();res.destroy();}finally{checking=false;}},5000);monitor.unref?.();}
+  monitor=setInterval(async()=>{if(checking)return;checking=true;try{await check(entry.session);if(rooms.get(session.roomKey??session.channel).mediaVersion!==entry.version||(direct&&session.playback!==playback)||!tickets.get(req.params.ticket))throw new Error('Flux remplacé');}catch{abort.abort();res.destroy();}finally{checking=false;}},5000);monitor.unref?.();
   try {
     const deviceId=session.playback?.version===entry.version?session.playback.deviceId:undefined;
     const r=await jellyfin.request(entry.url,{signal:abort.signal,deviceId,...(direct&&req.method==='HEAD'?{method:'HEAD'}:{}),headers:{...(range?{Range:range}:{}),'Accept-Encoding':'identity'}});
+    try{await check(entry.session);}catch(e){await r.body?.cancel();throw e;}
     const type=r.headers.get('content-type')||'application/octet-stream';
     res.set('Cache-Control','private, no-store');
     if(/\/Subtitles\/\d+\/0\/Stream\.vtt$/i.test(entry.url.pathname)) {

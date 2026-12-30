@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process';
 import {Readable} from 'node:stream';
 import {StartupError} from './startup.js';
 import {ActivityLaunches} from './activity-launches.js';
+import {musicQueue,addTracks,finishTrack,previousTrack,editQueue,validRepeat} from './music-queue.js';
 import {LiveDashboard} from './live-dashboard.js';
 import {dashboardCommand,dashboardPayload,menuPrefix,menuActions,queryActions,searchModal,searchResultPayload,queueText,queuePayload} from './dashboard.js';
 
@@ -26,18 +27,19 @@ function command(name,description,option) {
   return cmd.toJSON();
 }
 export class Bot {
-  constructor(config,navidrome) {
-    this.config=config;this.nav=navidrome;
+  constructor(config,navidrome,access=null) {
+    this.config=config;this.nav=navidrome;this.access=access;
     this.client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildVoiceStates]});
     this.music=null;this.activityLaunches=new ActivityLaunches();
-    this.liveDashboard=new LiveDashboard({config,nav:navidrome,snapshot:()=>this.snapshot(this.music?.channel)});
+    this.liveDashboard=new LiveDashboard({config,nav:navidrome,snapshot:()=>this.snapshot(this.music?.connection?.joinConfig?.guildId===config.guildId?this.music.channel:undefined)});
     this.client.on(Events.InteractionCreate,i=>this.interaction(i));
     this.client.on(Events.VoiceStateUpdate,(oldState,newState)=>{
       const m=this.music;
-      if(!m || oldState.guild.id!==this.config.guildId) return;
+      if(!m || oldState.guild.id!==m.connection.joinConfig.guildId) return;
       if(newState.id===this.client.user?.id && newState.channelId!==m.channel) this.stop();
       else if(oldState.channelId===m.channel && oldState.channel?.members.filter(x=>!x.user.bot).size===0) this.stop();
     });
+    this.client.on(Events.GuildCreate,g=>{if(this.access?.guildAllowed(g.id))void this.registerGuild(g.id).catch(()=>console.warn('Commandes Discord non enregistrées.'));});
     this.client.on(Events.Error,()=>console.error('Erreur Gateway Discord.'));
   }
   async start() {
@@ -54,16 +56,40 @@ export class Bot {
     console.log('Bot authentifié. Vérification du serveur…');
     if(!this.client.guilds.cache.has(this.config.guildId))throw new StartupError('serveur Discord','DISCORD_GUILD_ID ne correspond à aucun serveur du bot. Copie l’identifiant du serveur (clic droit → Copier l’identifiant) et vérifie que le bot a été invité.');
     const guild=await this.client.guilds.fetch(this.config.guildId);
-    const cmds=[dashboardCommand()];
-    if(this.config.cinema) cmds.push(command('cinema','Ouvrir '+(this.config.names?.cinema||'Jellyfin')+' dans le salon vocal'));
-    if(this.config.music) cmds.push(command('play','Ajouter un morceau '+(this.config.names?.music||'Navidrome'),'Titre ou artiste'),command('album','Ajouter un album','Nom de l’album'),command('playlist','Ajouter une playlist','Nom de la playlist'),command('radio','Ajouter des titres aléatoires'),command('queue','Afficher la file musicale'),command('pause','Mettre en pause'),command('resume','Reprendre'),command('skip','Passer au morceau suivant'),command('stop','Arrêter et quitter le vocal'));
     this.startupStage='commandes slash';
     console.log('Serveur trouvé. Enregistrement des commandes…');
-    await guild.commands.set(cmds);
+    await this.registerGuild(guild.id);
+    for(const other of this.client.guilds.cache.values())if(other.id!==guild.id&&this.access?.guildAllowed(other.id))await this.registerGuild(other.id).catch(()=>console.warn('Commandes non enregistrées sur un serveur autorisé.'));
     console.log('Bot connecté ; commandes enregistrées.');
     await this.liveDashboard.start(this.client);
     if(this.config.cinema)void this.checkActivitySettings();
   }
+  commands(){
+    const cmds=[dashboardCommand()];
+    if(this.config.cinema) cmds.push(command('cinema','Ouvrir '+(this.config.names?.cinema||'Jellyfin')+' dans le salon vocal'),new SlashCommandBuilder().setName('admin').setDescription('Ouvrir le panneau des autorisations').toJSON());
+    if(this.config.music) cmds.push(command('play','Ajouter un morceau '+(this.config.names?.music||'Navidrome'),'Titre ou artiste'),command('album','Ajouter un album','Nom de l’album'),command('playlist','Ajouter une playlist','Nom de la playlist'),command('radio','Ajouter des titres aléatoires'),command('queue','Afficher la file musicale'),command('pause','Mettre en pause'),command('resume','Reprendre'),command('skip','Passer au morceau suivant'),command('stop','Arrêter et quitter le vocal'));
+    return cmds;
+  }
+  async registerGuild(id){
+    const guild=this.client.guilds.cache.get(id);if(!guild)throw fail('Invite d’abord le bot sur ce serveur.',400);
+    await guild.commands.set(this.commands());
+  }
+  guildForChannel(channel){
+    const direct=this.client.channels?.cache?.get(channel)?.guild;
+    if(direct)return direct;
+    return [...this.client.guilds.cache.values()].find(g=>g.channels?.cache?.has(channel));
+  }
+  async accessContext(user,channel,{force=false}={}){
+    const {guild}=this.voiceMembership(user,channel);
+    let member=guild.members.cache.get(user)||guild.voiceStates.cache.get(user)?.member;
+    if(force||this.access?.hasRoles(guild.id)||this.config.roleId&&guild.id===this.config.guildId)member=await guild.members.fetch({user,force:true});
+    return {guildId:guild.id,roleIds:member?[...member.roles.cache.keys()]:[],member};
+  }
+  cachedAccessContext(user,channel){
+    const guild=this.guildForChannel(channel),member=guild?.members?.cache?.get(user)||guild?.voiceStates?.cache?.get(user)?.member;
+    return {guildId:guild?.id,roleIds:member?[...member.roles.cache.keys()]:[]};
+  }
+  adminGuilds(){return [...this.client.guilds.cache.values()].slice(0,100).map(g=>({id:g.id,name:g.name.slice(0,100),primary:g.id===this.config.guildId,roles:[...g.roles.cache.values()].filter(r=>!r.managed).sort((a,b)=>b.position-a.position).slice(0,250).map(r=>({id:r.id,name:r.name.slice(0,100)}))}));}
   async checkActivitySettings() {
     try {
       const app=await this.client.application.fetch();
@@ -74,35 +100,52 @@ export class Bot {
     }catch(error){console.warn('[Cinéma] Impossible de vérifier les paramètres de l’application Discord (code '+discordErrorCode(error)+').');}
   }
   voiceMembership(user,channel) {
-    const guild=this.client.guilds.cache.get(this.config.guildId);
+    const guild=this.guildForChannel(channel);
     if(!guild || !channel || guild.voiceStates.cache.get(user)?.channelId!==channel) throw fail('Rejoins le salon vocal du serveur configuré.',403);
     const voice=guild.channels.cache.get(channel);
     if(voice?.type!==ChannelType.GuildVoice) throw fail('Utilise un salon vocal classique.',403);
     return {guild,voice};
   }
-  async authorized(user,channel) {
+  async authorized(user,channel,scope=null) {
     const {guild,voice}=this.voiceMembership(user,channel);
-    if(this.config.roleId) {
-      const member=await guild.members.fetch({user,force:true});
-      if(!member.roles.cache.has(this.config.roleId)) throw fail('Rôle Discord requis.',403);
-    }
+    const context=await this.accessContext(user,channel);
+    if(this.config.roleId&&guild.id===this.config.guildId&&!context.roleIds.includes(this.config.roleId))throw fail('Rôle Discord requis.',403);
+    if(scope)this.access?.assert(user,scope,context);
     return voice;
   }
-  authorizeCinemaInteraction(i,channel) {
+  isAdmin(user) {
+    const owner=this.client.guilds.cache.get(this.config.guildId)?.ownerId;
+    return !!user&&user===(this.config.adminUserId||owner);
+  }
+  adminMembers() {
+    return [...this.client.guilds.cache.values()].filter(g=>g.id===this.config.guildId||this.access?.guildAllowed(g.id)).flatMap(g=>[...g.voiceStates.cache.values()].filter(s=>s.channelId&&s.member&&!s.member.user.bot).map(s=>({id:s.id,name:String(s.member.displayName||s.member.user.username||s.id).slice(0,80)}))).slice(0,200);
+  }
+  applyAccessPolicy() {
+    const m=this.music;if(!m||!this.access)return;
+    const guild=this.guildForChannel(m.channel),members=guild?.channels.cache.get(m.channel)?.members;
+    if(!this.access.data.enabled||!this.access.guildAllowed(guild?.id)||members&&!members.some(member=>!member.user.bot&&this.access.allowed(member.id,'music',{guildId:guild.id,roleIds:[...member.roles.cache.keys()]})))this.stop();
+  }
+  authorizeCinemaInteraction(i,channel,adminOnly=false) {
     // Interaction member roles and the Gateway voice-state cache are already supplied by Discord.
     // No HTTP, Jellyfin, or member fetch before the initial launch response (3 s deadline).
-    this.voiceMembership(i.user.id,channel);
-    if(this.config.roleId){
+    const {guild}=this.voiceMembership(i.user.id,channel);
+    const roleIds=Array.isArray(i.member?.roles)?i.member.roles:[...(i.member?.roles?.cache?.keys()||[])];const context={guildId:guild.id,roleIds};
+    if(adminOnly){
+      if(guild.id!==this.config.guildId||!this.isAdmin(i.user.id))throw fail('Administration réservée au compte propriétaire.',403);
+      return;
+    }
+    if(this.access&&!this.access.allowed(i.user.id,'cinema',context)&&!(this.config.music&&this.access.allowed(i.user.id,'music',context)))throw fail('Accès désactivé par l’administrateur.',403);
+    if(this.config.roleId&&guild.id===this.config.guildId){
       const roles=i.member?.roles;
       if(!(Array.isArray(roles)?roles.includes(this.config.roleId):roles?.cache?.has(this.config.roleId)))throw fail('Rôle Discord requis.',403);
     }
   }
-  async launchCinema(i,channel) {
+  async launchCinema(i,channel,adminOnly=false) {
     if(!this.config.cinema)throw fail('Le module cinéma est désactivé.',404);
-    this.authorizeCinemaInteraction(i,channel);
+    this.authorizeCinemaInteraction(i,channel,adminOnly);
     if(i.channelId!==channel)return i.reply({content:'Ouvre le chat de ton salon vocal <#'+channel+'> et lance **/cinema**. Tu peux aussi utiliser le lanceur d’Activités Discord.',flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
     if(i.memberPermissions&&!i.memberPermissions.has(PermissionsBitField.Flags.UseEmbeddedActivities))throw fail('Permission Utiliser les activités manquante dans ce salon vocal.',403);
-    const finish=this.activityLaunches?.begin(channel,i.user.id);
+    const finish=adminOnly?null:this.activityLaunches?.begin(channel,i.user.id);
     let instanceId;
     try {
       const response=await i.launchActivity({withResponse:true});
@@ -116,19 +159,19 @@ export class Bot {
     }finally{finish?.(instanceId);}
   }
   present(user,channel) {
-    return this.client.guilds.cache.get(this.config.guildId)?.voiceStates.cache.get(user)?.channelId===channel;
+    return this.guildForChannel(channel)?.voiceStates.cache.get(user)?.channelId===channel;
   }
-  voiceChannel(user) {
-    return this.client.guilds.cache.get(this.config.guildId)?.voiceStates.cache.get(user)?.channelId;
+  voiceChannel(user,guildId=this.config.guildId) {
+    return this.client.guilds.cache.get(guildId)?.voiceStates.cache.get(user)?.channelId;
   }
   snapshot(channel,limit=30) {
     const m=this.music;
-    if(!m||m.channel!==channel)return {current:null,queue:[],status:'idle',position:0,queueCount:0};
+    if(!m||m.channel!==channel)return {current:null,queue:[],status:'idle',position:0,queueCount:0,repeat:'off',hasPrevious:false};
     const state=m.player.state;
-    return {current:m.current,queue:m.queue.slice(0,limit),queueCount:m.queue.length,status:m.current&&state.status==='idle'?'buffering':state.status,position:Math.max(0,(state.resource?.playbackDuration||0)/1000),channelId:m.channel};
+    return {current:m.current,queue:m.queue.slice(0,limit),queueCount:m.queue.length,status:m.current&&state.status==='idle'?'buffering':state.status,position:Math.max(0,(state.resource?.playbackDuration||0)/1000),channelId:m.channel,repeat:m.repeat||'off',hasPrevious:!!m.history?.length};
   }
-  async enqueue(user,channel,tracks) {
-    const voice=await this.authorized(user,channel);
+  async enqueue(user,channel,tracks,mode='append') {
+    const voice=await this.authorized(user,channel,'music');
     if(!tracks.length)throw fail('Aucun résultat.');
     if(tracks.length>100) tracks=tracks.slice(0,100);
     if(this.music && this.music.channel!==channel)throw fail('Le bot est déjà utilisé dans un autre salon.');
@@ -137,28 +180,32 @@ export class Bot {
       if(!perms?.has([PermissionsBitField.Flags.Connect,PermissionsBitField.Flags.Speak]))throw fail('Le bot a besoin des permissions Connexion et Parler.',403);
       const connection=joinVoiceChannel({channelId:channel,guildId:voice.guild.id,adapterCreator:voice.guild.voiceAdapterCreator,selfDeaf:true,selfMute:false});
       const player=createAudioPlayer();
-      const m={channel,connection,player,queue:[],current:null,job:null,busy:false,closed:false};
+      const m={channel,connection,player,...musicQueue(),job:null,busy:false,closed:false};
       this.music=m;
       connection.subscribe(player);
       player.on('stateChange',()=>this.liveDashboard?.request());
-      player.on(AudioPlayerStatus.Idle,()=>{if(m.current){this.cleanupJob(m);m.current=null;}void this.advance(m);});
-      player.on('error',()=>{console.warn('Erreur de lecture audio.');this.cleanupJob(m);m.current=null;void this.advance(m);});
+      player.on(AudioPlayerStatus.Idle,oldState=>{if(m.current){finishTrack(m,{natural:true,failed:!(oldState.resource?.playbackDuration>0)});this.cleanupJob(m);m.current=null;}void this.advance(m);});
+      player.on('error',error=>{if(!m.job||error.resource!==m.job.resource)return;console.warn('Erreur de lecture audio.');this.interruptTrack(m);});
       connection.on('error',()=>{if(this.music===m)this.stop();});
       connection.on(VoiceConnectionStatus.Disconnected,()=>{if(this.music===m)this.stop();});
-      try {await entersState(connection,VoiceConnectionStatus.Ready,20000);}
-      catch {if(this.music===m)this.stop();throw fail('Impossible de rejoindre le vocal (vérifie permissions et réseau).',502);}
+      m.ready=entersState(connection,VoiceConnectionStatus.Ready,20000);
     }
     const m=this.music;
     if(!m || m.channel!==channel)throw fail('Connexion vocale interrompue.');
-    if(m.queue.length+tracks.length>200)throw fail('File pleine (200 titres maximum).');
-    m.queue.push(...tracks);
-    void this.advance(m);
+    try{await m.ready;}catch{if(this.music===m)this.stop();throw fail('Impossible de rejoindre le vocal (vérifie permissions et réseau).',502);}
+    if(this.music!==m||m.closed)throw fail('Connexion vocale interrompue.');
+    this.access?.assert(user,'music',this.cachedAccessContext(user,channel));
+    if(addTracks(m,tracks,mode))this.interruptTrack(m);else void this.advance(m);
     this.liveDashboard?.request();
     return tracks.length;
   }
   cleanupJob(m) {
     if(!m.job)return;
     const job=m.job;m.job=null;job.abort.abort();job.ffmpeg?.kill('SIGKILL');job.input?.destroy();
+  }
+  interruptTrack(m) {
+    // Clear the current track before stop emits Idle: a deliberate switch is not a natural EOF.
+    m.current=null;this.cleanupJob(m);m.player.stop(true);void this.advance(m);
   }
   async advance(m) {
     if(this.music!==m||m.closed||m.busy||m.current||!m.queue.length)return;
@@ -174,11 +221,11 @@ export class Bot {
       const ffmpeg=spawn('ffmpeg',['-hide_banner','-loglevel','error','-i','pipe:0','-vn','-ac','2','-ar','48000','-c:a','libopus','-b:a','96k','-f','ogg','pipe:1'],{stdio:['pipe','pipe','ignore']});
       job.ffmpeg=ffmpeg;
       const input=Readable.fromWeb(started.body);job.input=input;
-      const error=()=>{if(m.job!==job)return;this.cleanupJob(m);m.current=null;m.player.stop(true);};
+      const error=()=>{if(m.job!==job)return;this.interruptTrack(m);};
       ffmpeg.on('error',error);input.on('error',error);ffmpeg.stdin.on('error',()=>{});
       ffmpeg.on('exit',code=>{if(code && m.job===job)error();});
       input.pipe(ffmpeg.stdin);
-      m.player.play(createAudioResource(ffmpeg.stdout,{inputType:StreamType.OggOpus}));
+      job.resource=createAudioResource(ffmpeg.stdout,{inputType:StreamType.OggOpus});m.player.play(job.resource);
     } catch {if(m.job===job){this.cleanupJob(m);m.current=null;console.warn('Morceau indisponible.');}}
     finally {m.busy=false;if(!m.current)void this.advance(m);this.liveDashboard?.request();}
   }
@@ -189,22 +236,28 @@ export class Bot {
     if(m.connection.state.status!==VoiceConnectionStatus.Destroyed)m.connection.destroy();
     this.liveDashboard?.request();
   }
-  async control(user,channel,action) {
-    await this.authorized(user,channel);
+  async control(user,channel,action,options={}) {
+    await this.authorized(user,channel,'music');
+    this.access?.assert(user,'music',this.cachedAccessContext(user,channel));
     const m=this.music;
     if(!m || m.channel!==channel)throw fail('Le bot ne joue pas dans ton salon.');
     if(action==='stop')this.stop();
     else if(action==='pause')m.player.pause();
     else if(action==='resume')m.player.unpause();
-    else if(action==='skip'){this.cleanupJob(m);m.current=null;m.player.stop(true);void this.advance(m);}
+    else if(action==='skip'){finishTrack(m);this.interruptTrack(m);}
+    else if(action==='previous'){if(previousTrack(m,this.snapshot(channel).position))this.interruptTrack(m);else void this.advance(m);}
+    else if(action==='repeat'){if(!validRepeat(options.mode))throw fail('Mode de répétition invalide.');m.repeat=options.mode;}
+    else if(['shuffle','clear','queue_play','queue_next','queue_remove','queue_up','queue_down'].includes(action)){if(editQueue(m,action,options.queueId))this.interruptTrack(m);else void this.advance(m);}
     else throw fail('Action inconnue.');
     this.liveDashboard?.request();
   }
   async postDashboard(i) {
+    if(i.guildId!==this.config.guildId)throw fail('Le panneau public est réservé au serveur principal.',403);
+    if(this.access&&!this.isAdmin(i.user.id))this.access.assert(i.user.id,'bot',{guildId:i.guildId,roleIds:Array.isArray(i.member?.roles)?i.member.roles:[...(i.member?.roles?.cache?.keys()||[])]});
     if(!i.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild))throw fail('Seule une personne pouvant gérer le serveur peut installer ce menu.',403);
     if(!i.channel?.isSendable())throw fail('Choisis un salon textuel où le bot peut envoyer des messages.');
     await i.deferReply({flags:MessageFlags.Ephemeral});
-    const message=await i.channel.send(dashboardPayload(this.config,this.snapshot(this.music?.channel)));
+    const message=await i.channel.send(dashboardPayload(this.config,this.snapshot(this.music?.connection?.joinConfig?.guildId===this.config.guildId?this.music.channel:undefined)));
     if(this.config.music)this.liveDashboard?.register(message);
     await i.editReply({content:'Panneau installé. Tu peux épingler le message dans ce salon.',allowedMentions:{parse:[]}});
   }
@@ -212,15 +265,16 @@ export class Bot {
     const action=i.customId.slice(menuPrefix.length);
     if(i.isButton()) {
       if(!menuActions.has(action))return;
-      this.liveDashboard?.adopt(i.message,this.client.user?.id);
+      if(i.guildId===this.config.guildId)this.liveDashboard?.adopt(i.message,this.client.user?.id);
       if(action==='cinema')return this.launchCinema(i,channel);
+      this.access?.assert(i.user.id,'music',{guildId:i.guildId,roleIds:Array.isArray(i.member?.roles)?i.member.roles:[...(i.member?.roles?.cache?.keys()||[])]});
       if(!this.config.music)throw fail('Le module musique est désactivé.',404);
       if(queryActions.has(action)) {
         if(!channel)throw fail('Rejoins un salon vocal avant de rechercher.',403);
         return i.showModal(searchModal(action));
       }
       await i.deferReply({flags:MessageFlags.Ephemeral});
-      await this.authorized(i.user.id,channel);
+      await this.authorized(i.user.id,channel,'music');
       if(action==='queue')return i.editReply(queuePayload(this.snapshot(channel),this.config));
       if(action==='radio') {
         const n=await this.enqueue(i.user.id,channel,await this.nav.random());
@@ -229,11 +283,12 @@ export class Bot {
       await this.control(i.user.id,channel,action);
       return i.editReply({content:{pause:'Lecture en pause.',resume:'Lecture reprise.',skip:'Morceau suivant.',stop:'Lecture arrêtée.'}[action],allowedMentions:{parse:[]}});
     }
+    this.access?.assert(i.user.id,'music',{guildId:i.guildId,roleIds:Array.isArray(i.member?.roles)?i.member.roles:[...(i.member?.roles?.cache?.keys()||[])]});
     if(!this.config.music)throw fail('Le module musique est désactivé.',404);
     if(i.isModalSubmit()&&action.startsWith('query:')) {
       const kind=action.slice(6);if(!queryActions.has(kind))return;
       await i.deferReply({flags:MessageFlags.Ephemeral});
-      await this.authorized(i.user.id,channel);
+      await this.authorized(i.user.id,channel,'music');
       const query=i.fields.getTextInputValue('query').trim().slice(0,120);
       if(!query)throw fail('Saisis un titre, un artiste ou un nom.');
       if(kind==='search')return i.editReply(searchResultPayload(await this.nav.search(query),this.config.names?.music,this.config.dashboard?.musicColor));
@@ -243,7 +298,7 @@ export class Bot {
     }
     if(i.isStringSelectMenu()&&action==='select') {
       await i.deferReply({flags:MessageFlags.Ephemeral});
-      await this.authorized(i.user.id,channel);
+      await this.authorized(i.user.id,channel,'music');
       const values=[...new Set(i.values||[])];
       if(!values.length||values.length>5)throw fail('Sélectionne entre un et cinq morceaux.');
       const tracks=await Promise.all(values.map(id=>this.nav.song(id)));
@@ -252,18 +307,20 @@ export class Bot {
     }
   }
   async interaction(i) {
-    if(i.guildId!==this.config.guildId)return;
+    if(i.guildId!==this.config.guildId&&!this.access?.guildAllowed(i.guildId)){if(i.guildId&&i.isChatInputCommand())try{await i.reply({content:'Ce serveur n’est pas autorisé.',flags:MessageFlags.Ephemeral});}catch{}return;}
     const chat=i.isChatInputCommand();
     const menu=(i.isButton()||i.isModalSubmit()||i.isStringSelectMenu())&&i.customId?.startsWith(menuPrefix);
     if(!chat&&!menu)return;
     try {
-      const channel=this.voiceChannel(i.user.id);
+      const channel=this.voiceChannel(i.user.id,i.guildId);
       if(menu)return await this.menuInteraction(i,channel);
       if(i.commandName==='dashboard')return await this.postDashboard(i);
+      if(i.commandName==='admin')return await this.launchCinema(i,channel,true);
       if(i.commandName==='cinema')return await this.launchCinema(i,channel);
       if(!this.config.music)return;
+      this.access?.assert(i.user.id,'music',{guildId:i.guildId,roleIds:Array.isArray(i.member?.roles)?i.member.roles:[...(i.member?.roles?.cache?.keys()||[])]});
       await i.deferReply({flags:MessageFlags.Ephemeral});
-      await this.authorized(i.user.id,channel);
+      await this.authorized(i.user.id,channel,'music');
       const query=i.options.getString('recherche')||'';
       if(['play','album','playlist','radio'].includes(i.commandName)) {
         const tracks=i.commandName==='play'?(await this.nav.search(query)).slice(0,1):i.commandName==='album'?await this.nav.album(query):i.commandName==='playlist'?await this.nav.playlist(query):await this.nav.random();

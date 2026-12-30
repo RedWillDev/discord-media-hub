@@ -1,5 +1,5 @@
 import express from 'express';
-import {randomBytes,randomInt} from 'node:crypto';
+import {randomBytes} from 'node:crypto';
 import {resolve} from 'node:path';
 import {Rooms} from './rooms.js';
 import {Tickets,serveHls} from './hls.js';
@@ -9,6 +9,8 @@ import {normalizeCapabilities,normalizeStrategy,probeNativePlayback} from './nat
 import {Library,libraryOffset} from './library.js';
 import {Artwork} from './artwork.js';
 import {MusicLibrary,musicOffset} from './music-library.js';
+import {validMode,shuffleTracks} from './music-queue.js';
+import {AccessPolicy} from './access-policy.js';
 import {validInstanceId,verifyActivityInstance,HOST_GRACE} from './activity-launches.js';
 
 const SESSION_TTL=8*3600e3;
@@ -16,7 +18,7 @@ const token=()=>randomBytes(32).toString('base64url');
 function error(message,status=400){return Object.assign(new Error(message),{status});}
 function validQuery(q){return String(q||'').trim().slice(0,120);}
 function optionalTrack(value){if(value===undefined||value===null)return null;if(!Number.isSafeInteger(value)||value<0||value>65535)throw error('Piste invalide.',400);return value;}
-export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Date.now}) {
+export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Date.now,access=bot.access||new AccessPolicy(null,config.guildId)}) {
   const app=express();app.disable('x-powered-by');
   const rooms=new Rooms(clock),tickets=new Tickets(),sessions=new Map(),library=new Library(jellyfin),artwork=new Artwork(jellyfin,{navidrome}),musicLibrary=new MusicLibrary(navidrome);
   const musicArt=req=>id=>artwork.issueMusic(req.sessionId,id);
@@ -25,7 +27,7 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
   const ACTIVE_TTL=45_000;
   function activeInRoom(key,user){
     const now=clock();
-    for(const s of sessions.values())if(s.roomKey===key&&s.user===user&&s.expires>now&&now-s.lastSeen<ACTIVE_TTL&&bot.present(s.user,s.channel))return true;
+    for(const s of sessions.values())if(s.roomKey===key&&s.user===user&&s.expires>now&&now-s.lastSeen<ACTIVE_TTL&&s.roleAllowed!==false&&access.allowed(s.user,'cinema',s.context)&&bot.present(s.user,s.channel))return true;
     return false;
   }
   function claim(s,preferred=null){
@@ -43,25 +45,54 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
     next();
   });
   app.use(express.json({limit:'16kb'}));
-  async function check(id) {
+  async function refreshRoles(s){
+    if(s.rolesPending)return s.rolesPending;
+    if(clock()-s.checkedAt<30000)return;
+    const epoch=s.roleEpoch||0;
+    const pending=(async()=>{
+      if(config.roleId&&s.guildId===config.guildId||access.hasRoles(s.guildId)||s.rolesDirty){
+        let allowed=false,context;
+        try{
+          const checked=await bot.accessContext?.(s.user,s.channel,{force:true});
+          if(checked){if(checked.guildId!==s.guildId)throw error('Serveur modifié.',403);context={guildId:checked.guildId,roleIds:checked.roleIds};allowed=!(config.roleId&&s.guildId===config.guildId)||checked.roleIds.includes(config.roleId);}
+          else {await bot.authorized(s.user,s.channel);allowed=true;}
+        }catch{}
+        if((s.roleEpoch||0)!==epoch)return;
+        if(context)s.context=context;s.roleAllowed=allowed;s.rolesDirty=false;
+      }
+      s.checkedAt=clock();
+    })();
+    s.rolesPending=pending;try{await pending;}finally{if(s.rolesPending===pending)s.rolesPending=null;}
+  }
+  async function refreshIdentity(s){await refreshRoles(s);s.admin=await bot.isAdmin?.(s.user)===true;}
+  function moduleAccess(s,scope){
+    if(!config[scope])throw error('Module désactivé.',404);
+    if(s.rolesDirty||s.roleAllowed===false)throw error('Rôle Discord requis.',403);
+    access.assert(s.user,scope,s.context);
+  }
+  function capabilities(s){return {admin:!!s.admin,cinema:!!config.cinema&&!s.rolesDirty&&s.roleAllowed!==false&&access.allowed(s.user,'cinema',s.context),music:!!config.music&&!s.rolesDirty&&s.roleAllowed!==false&&access.allowed(s.user,'music',s.context),bot:!s.rolesDirty&&s.roleAllowed!==false&&access.allowed(s.user,'bot',s.context)};}
+  async function check(id,scope=null) {
     const s=sessions.get(id);
     if(!s||s.expires<=clock()){if(s)dropSession(id);throw error('Session expirée : relance l’Activity.',401);}
     if(!bot.present(s.user,s.channel))throw error('Tu dois rester dans le salon vocal.',403);
-    if(config.roleId && clock()-s.checkedAt>30000){await bot.authorized(s.user,s.channel);s.checkedAt=clock();}
+    if(scope){await refreshRoles(s);moduleAccess(s,scope);}
     return s;
   }
-  async function auth(req,res,next) {
+  const authenticate=scope=>async(req,res,next)=>{
     const id=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1];
     if(!id)throw error('Authentification requise.',401);
-    req.session=await check(id);req.session.lastSeen=clock();req.sessionId=id;next();
-  }
+    req.session=await check(id,scope);req.session.lastSeen=clock();req.sessionId=id;
+    if(scope){const json=res.json.bind(res);res.json=body=>{if(res.statusCode<400)moduleAccess(req.session,scope);return json(body);};}
+    next();
+  };
+  const auth=authenticate(),cinemaAuth=authenticate('cinema'),musicAuth=authenticate('music');
   app.get('/healthz',(_,res)=>res.json({ok:true,discord:bot.client.isReady()}));
   app.get('/api/config',(_,res)=>res.set('Cache-Control','no-store').json({clientId:config.clientId,cinema:config.cinema,music:config.music,names:config.names||{cinema:'Jellyfin',music:'Navidrome'}}));
   app.post('/api/token',async(req,res)=>{
     if(!config.cinema)throw error('Activity désactivée.',404);
     if(totalAuth>=15||sessions.size>=200)throw error('Trop de connexions.',429);
     const {code,channelId,guildId,instanceId}=req.body||{};
-    if(typeof code!=='string'||code.length>500||!/^\d{17,20}$/.test(channelId||'')||guildId!==config.guildId)throw error('Ouvre l’Activity depuis le serveur vocal autorisé.',403);
+    if(typeof code!=='string'||code.length>500||!/^\d{17,20}$/.test(channelId||'')||typeof guildId!=='string'||(guildId!==config.guildId&&!access.guildAllowed(guildId)))throw error('Ouvre l’Activity depuis le serveur vocal autorisé.',403);
     if(!validInstanceId(instanceId))throw error('Relance l’Activity pour obtenir un identifiant de séance.',400);
     totalAuth++;
     try {
@@ -71,46 +102,77 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
       const who=await fetcher('https://discord.com/api/v10/users/@me',{headers:{Authorization:'Bearer '+data.access_token},signal:AbortSignal.timeout(12000),redirect:'error'});
       if(!who.ok)throw error('Identité Discord introuvable.',401);
       const user=await who.json();
-      await bot.authorized(user.id,channelId);
-      await verifyActivityInstance({fetcher,config,instanceId,user:user.id,channel:channelId});
+      const admin=await bot.isAdmin?.(user.id)===true;
+      let roleAllowed=true;
+      try{await bot.authorized(user.id,channelId);}catch(e){if(!admin||!bot.present(user.id,channelId))throw e;roleAllowed=false;}
+      const context=await bot.accessContext?.(user.id,channelId,{force:true})||{guildId,roleIds:[]};
+      if(context.guildId!==guildId)throw error('Salon vocal d’un autre serveur.',403);
+      await verifyActivityInstance({fetcher,config:{...config,guildId},instanceId,user:user.id,channel:channelId});
       // Slash and button launches carry a server-verified instance ID. Wait for the
       // callback if a guest authenticates while Discord is still returning it.
       await bot.activityLaunches?.wait(channelId);
       const hint=bot.activityLaunches?.get(instanceId,channelId);
-      const preferred=hint&&bot.present(hint.user,channelId)?{user:hint.user,grace:HOST_GRACE}:null;
+      const preferred=hint&&access.allowed(hint.user,'cinema',bot.cachedAccessContext?.(hint.user,channelId)||{guildId,roleIds:[]})&&bot.present(hint.user,channelId)?{user:hint.user,grace:HOST_GRACE}:null;
       const id=token(),now=clock();
-      const session={user:user.id,channel:channelId,roomKey:instanceId,expires:now+SESSION_TTL,lastSeen:now,checkedAt:now,playback:null};
+      const session={user:user.id,channel:channelId,guildId,context:{guildId,roleIds:context.roleIds},roomKey:instanceId,expires:now+SESSION_TTL,lastSeen:now,checkedAt:now,adminCheckedAt:now,admin,roleAllowed,playback:null};
       sessions.set(id,session);
-      claim(session,preferred);
-      res.set('Cache-Control','no-store').json({access_token:data.access_token,session:id});
+      if(capabilities(session).cinema)claim(session,preferred);
+      res.set('Cache-Control','no-store').json({access_token:data.access_token,session:id,access:capabilities(session)});
     } finally {totalAuth--;}
   });
   app.use('/api',(_,res,next)=>{res.set('Cache-Control','private, no-store');next();});
-  app.get('/api/movies',auth,async(req,res)=>{
+  app.get('/api/access',auth,async(req,res)=>{await refreshIdentity(req.session);res.json(capabilities(req.session));});
+  async function adminOnly(req,res,next){
+    const admin=await bot.isAdmin?.(req.session.user)===true;req.session.admin=admin;req.session.adminCheckedAt=clock();
+    if(!admin)throw error('Administration réservée au compte propriétaire.',403);next();
+  }
+  const adminSnapshot=()=>({policy:access.snapshot(),members:bot.adminMembers?.()||[],guilds:bot.adminGuilds?.()||[],primaryGuildId:config.guildId});
+  app.get('/api/admin',auth,adminOnly,(_req,res)=>res.json(adminSnapshot()));
+  app.post('/api/admin/policy',auth,adminOnly,async(req,res)=>{
+    const input=req.body||{};
+    if(input.revision!==access.data.revision)throw error('Les autorisations ont changé. Actualise le panneau.',409);
+    if(input.action==='guild'&&input.allowed===true){
+      if(!(bot.adminGuilds?.()||[]).some(g=>g.id===input.guildId))throw error('Invite d’abord le bot sur ce serveur.',400);
+      await bot.registerGuild?.(input.guildId);
+    }
+    if(input.action==='role'&&!(bot.adminGuilds?.()||[]).some(g=>g.id===input.guildId&&g.roles.some(r=>r.id===input.roleId)))throw error('Rôle Discord introuvable.',400);
+    access.update(req.session.user,input);
+    for(const [id,s] of sessions){
+      if(input.action==='role'&&s.guildId===input.guildId){s.rolesDirty=true;s.roleEpoch=(s.roleEpoch||0)+1;s.checkedAt=-Infinity;}
+      if(!access.allowed(s.user,'cinema',s.context)){
+        tickets.revokeSession(id);s.playback=null;s.streamSequence=(s.streamSequence||0)+1;
+        rooms.release(s.roomKey,s.user);
+      }
+    }
+    bot.applyAccessPolicy?.();
+    res.json(adminSnapshot());
+  });
+
+  app.get('/api/movies',cinemaAuth,async(req,res)=>{
     if(!config.cinema)throw error('Module désactivé.',404);
     res.json(await jellyfin.search(validQuery(req.query.q)));
   });
-  app.get('/api/library',auth,async(req,res)=>{
+  app.get('/api/library',cinemaAuth,async(req,res)=>{
     if(!config.cinema)throw error('Module désactivé.',404);
     res.json(await library.list(req.query.type,validQuery(req.query.q),libraryOffset(req.query.offset),{genre:req.query.genre,sort:req.query.sort,issue:artFor(req)}));
   });
-  app.get('/api/library/home',auth,async(req,res)=>{
+  app.get('/api/library/home',cinemaAuth,async(req,res)=>{
     if(!config.cinema)throw error('Module désactivé.',404);
     res.json(await library.home(artFor(req)));
   });
-  app.get('/api/library/genres',auth,async(req,res)=>{
+  app.get('/api/library/genres',cinemaAuth,async(req,res)=>{
     if(!config.cinema)throw error('Module désactivé.',404);
     res.json(await library.genres(req.query.type||'all'));
   });
-  app.get('/api/library/saved',auth,async(req,res)=>{
+  app.get('/api/library/saved',cinemaAuth,async(req,res)=>{
     if(!config.cinema)throw error('Module désactivé.',404);
     res.json(await library.saved(req.query.ids||'',artFor(req)));
   });
-  app.get('/api/library/series/:series/seasons',auth,async(req,res)=>{
+  app.get('/api/library/series/:series/seasons',cinemaAuth,async(req,res)=>{
     if(!config.cinema)throw error('Module désactivé.',404);
     res.json(await library.seasons(req.params.series));
   });
-  app.get('/api/library/series/:series/seasons/:season/episodes',auth,async(req,res)=>{
+  app.get('/api/library/series/:series/seasons/:season/episodes',cinemaAuth,async(req,res)=>{
     if(!config.cinema)throw error('Module désactivé.',404);
     res.json(await library.episodes(req.params.series,req.params.season,libraryOffset(req.query.offset),artFor(req)));
   });
@@ -118,42 +180,43 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
     const entry=artwork.get(req.params.ticket);
     if(entry&&(entry.source==='music'?!config.music:!config.cinema))throw error('Module désactivé.',404);
     if(!entry)throw error('Image indisponible.',404);
-    await check(entry.session);
+    const scope=entry.source==='music'?'music':'cinema';
+    await check(entry.session,scope);
     const image=await artwork.load(entry);
-    await check(entry.session);
+    await check(entry.session,scope);
     if(!artwork.get(req.params.ticket))throw error('Image indisponible.',404);
     res.set('Cache-Control','private, no-store').type(image.mime).send(image.bytes);
   });
-  app.get('/api/room',auth,(req,res)=>{
+  app.get('/api/room',cinemaAuth,(req,res)=>{
     const s=req.session;
     claim(s);
     res.json(rooms.snapshot(s.roomKey,s.user));
   });
-  app.post('/api/room/select',auth,async(req,res)=>{
+  app.post('/api/room/select',cinemaAuth,async(req,res)=>{
     const s=req.session;
     claim(s);rooms.assertHost(s.roomKey,s.user);
     const item=jellyfin.item(await jellyfin.getItem(validateId(req.body?.id)));
-    rooms.select(s.roomKey,s.user,item);
+    await check(req.sessionId,'cinema');rooms.select(s.roomKey,s.user,item);
     res.json(rooms.snapshot(s.roomKey,s.user));
   });
-  app.post('/api/room/ready',auth,(req,res)=>{
+  app.post('/api/room/ready',cinemaAuth,(req,res)=>{
     const s=req.session;
     claim(s);rooms.ready(s.roomKey,s.user,req.body?.mediaVersion);
     res.json(rooms.snapshot(s.roomKey,s.user));
   });
-  app.post('/api/room/control',auth,(req,res)=>{
+  app.post('/api/room/control',cinemaAuth,(req,res)=>{
     const s=req.session;
     claim(s);rooms.control(s.roomKey,s.user,req.body?.action,req.body?.position);
     res.json(rooms.snapshot(s.roomKey,s.user));
   });
-  app.get('/api/room/tracks',auth,async(req,res)=>{
+  app.get('/api/room/tracks',cinemaAuth,async(req,res)=>{
     const s=req.session,r=rooms.get(s.roomKey),version=r.mediaVersion;
     if(!r.item||version!==req.query.mediaVersion)throw error('Vidéo modifiée.',409);
     const tracks=await jellyfin.tracks(r.item.id);
     if(rooms.get(s.roomKey).mediaVersion!==version)throw error('Vidéo modifiée.',409);
     res.json(tracks);
   });
-  app.post('/api/room/stream',auth,async(req,res)=>{
+  app.post('/api/room/stream',cinemaAuth,async(req,res)=>{
     const s=req.session,r=rooms.get(s.roomKey),version=r.mediaVersion;
     if(!r.item||version!==req.body?.mediaVersion)throw error('Vidéo modifiée.',409);
     const audioIndex=optionalTrack(req.body?.audioIndex),burnSubtitleIndex=optionalTrack(req.body?.burnSubtitleIndex);
@@ -166,6 +229,7 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
       const prepared=jellyfin.preparePlayback?await jellyfin.preparePlayback(r.item.id,choice):{url:await jellyfin.playback(r.item.id,choice),source:null,requested:null};
       const {url,source,requested}=prepared;
       const transport=prepared.transport==='direct'?'direct':'hls',extension=transport==='direct'&&['mp4','webm','mkv'].includes(prepared.extension)?prepared.extension:'m3u8';
+      await check(req.sessionId,'cinema');
       if(rooms.get(s.roomKey).mediaVersion!==version||s.streamSequence!==sequence)throw error('Vidéo modifiée.',409);
       tickets.revokeSession(req.sessionId);
       const mediaToken=tickets.issue(req.sessionId,version,url);
@@ -174,7 +238,7 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
     if(s.playback.nativeBlocked)throw error('Jellyfin a signalé un réencodage vidéo : lecture bloquée.',422);
     res.json({url:'./media/'+s.playback.ticket+'.'+s.playback.extension,transport:s.playback.transport,copyAudio:s.playback.requested?.copyAudio!==false});
   });
-  app.get('/api/room/diagnostics',auth,async(req,res)=>{
+  app.get('/api/room/diagnostics',cinemaAuth,async(req,res)=>{
     const s=req.session,r=rooms.get(s.roomKey),p=s.playback;
     if(!p||r.mediaVersion!==req.query.mediaVersion||p.version!==r.mediaVersion||!tickets.get(p.ticket))throw error('Vidéo modifiée.',409);
     if(p.transport==='direct')return res.json({source:p.source,requested:p.requested,actual:p.directServed&&p.source?{...p.source,mode:'direct-play',fps:null,reasons:[]}:null,expectedReasons:[],transport:'Direct'});
@@ -182,53 +246,55 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
     if(s.playback!==p||rooms.get(s.roomKey).mediaVersion!==p.version)throw error('Vidéo modifiée.',409);
     res.json({source:p.source,requested:p.requested,actual:p.diagnosticCache?.actual??null,expectedReasons:expectedReasons(p.source,p.requested),transport:'HLS',nativeBlocked:p.nativeBlocked});
   });
-  app.post('/api/room/subtitle',auth,async(req,res)=>{
+  app.post('/api/room/subtitle',cinemaAuth,async(req,res)=>{
     const s=req.session,r=rooms.get(s.roomKey),version=r.mediaVersion;
     if(!r.item||version!==req.body?.mediaVersion)throw error('Vidéo modifiée.',409);
     const index=optionalTrack(req.body?.index);
     if(index===null)throw error('Sous-titre invalide.',400);
     const url=await jellyfin.subtitle(r.item.id,index);
     if(rooms.get(s.roomKey).mediaVersion!==version)throw error('Vidéo modifiée.',409);
+    await check(req.sessionId,'cinema');
     const ticket=tickets.issue(req.sessionId,version,url);
     res.json({url:'./media/'+ticket+'.vtt'});
   });
   app.get('/api/media/:ticket',async(req,res)=>{
     req.params.ticket=req.params.ticket.replace(/\.(?:m3u8|vtt|mp4|webm|mkv)$/,'');
-    await serveHls(req,res,{tickets,jellyfin,check,rooms});
+    await serveHls(req,res,{tickets,jellyfin,check:id=>check(id,'cinema'),rooms});
   });
-  app.get('/api/music/search',auth,async(req,res)=>{
+  app.get('/api/music/search',musicAuth,async(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
     const query=validQuery(req.query.q);res.json(query?(await navidrome.search(query)).map(track=>musicLibrary.track(track,musicArt(req))).filter(Boolean):[]);
   });
-  app.get('/api/music/library/home',auth,async(req,res)=>{
+  app.get('/api/music/library/home',musicAuth,async(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
     res.json(await musicLibrary.home(musicArt(req)));
   });
-  app.get('/api/music/library/genres',auth,async(req,res)=>{
+  app.get('/api/music/library/genres',musicAuth,async(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
     res.json(await musicLibrary.genres());
   });
-  app.get('/api/music/library',auth,async(req,res)=>{
+  app.get('/api/music/library',musicAuth,async(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
     res.json(await musicLibrary.list(req.query.type,{q:validQuery(req.query.q),offset:musicOffset(req.query.offset),genre:validQuery(req.query.genre),sort:req.query.sort,issue:musicArt(req)}));
   });
-  app.get('/api/music/library/:kind/:id',auth,async(req,res)=>{
+  app.get('/api/music/library/:kind/:id',musicAuth,async(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
     res.json(await musicLibrary.details(req.params.kind,req.params.id,musicOffset(req.query.offset),musicArt(req)));
   });
-  app.get('/api/music/state',auth,(req,res)=>{
+  app.get('/api/music/state',musicAuth,(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
     res.json(musicLibrary.state(bot.snapshot(req.session.channel,200),musicArt(req)));
   });
-  app.post('/api/music/add',auth,async(req,res)=>{
+  app.post('/api/music/add',musicAuth,async(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
+    const mode=req.body?.mode??'append';if(!validMode(mode))throw error('Mode de lecture invalide.',400);
     const tracks=await musicLibrary.enqueue(req.body?.kind??'song',req.body?.id);
-    if(req.body?.shuffle===true)for(let i=tracks.length-1;i>0;i--){const j=randomInt(i+1);[tracks[i],tracks[j]]=[tracks[j],tracks[i]];}
-    await bot.enqueue(req.session.user,req.session.channel,tracks);res.json({ok:true,count:tracks.length});
+    if(req.body?.shuffle===true)shuffleTracks(tracks);
+    await bot.enqueue(req.session.user,req.session.channel,tracks,mode);res.json({ok:true,count:tracks.length});
   });
-  app.post('/api/music/control',auth,async(req,res)=>{
+  app.post('/api/music/control',musicAuth,async(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
-    await bot.control(req.session.user,req.session.channel,req.body?.action);res.json({ok:true});
+    await bot.control(req.session.user,req.session.channel,req.body?.action,{mode:req.body?.mode,queueId:req.body?.queueId});res.json({ok:true});
   });
   app.post('/api/logout',auth,(req,res)=>{dropSession(req.sessionId);res.json({ok:true});});
   app.use('/api',(_req,res)=>res.status(404).json({error:'Route inconnue.'}));

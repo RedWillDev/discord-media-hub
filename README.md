@@ -2,11 +2,11 @@
 
 Bot vocal Navidrome et Activity Discord pour regarder ensemble les vidéos Jellyfin auxquelles vous êtes autorisés à accéder. Pas de self-bot. Un seul conteneur, compatible avec SWAG ; interface en français.
 
-**Version 0.3.2 — Organisateur de séance et cadre vidéo natif.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
+**Version 0.3.3 — Redify : commandes complètes, administration privée et accès à chaud.** Les tests locaux vérifient les API simulées et la compilation de l'interface. La lecture réelle, le proxy Discord, la lecture native et la connexion vocale DAVE doivent être validés sur ton installation. La vidéo est un lecteur Activity, pas un partage d'écran Go Live.
 
 ## Installation rapide avec l’image Docker (sans compilation)
 
-L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.3.2` (version conseillée) et `latest`.
+L’image privée est publiée sur GitHub Container Registry (GHCR) pour Linux AMD64 et ARM64. Les tags sont `0.3.3` (version conseillée) et `latest`.
 
 Depuis les [releases GitHub](https://github.com/RedWillDev/discord-media-hub/releases), récupère `compose.yaml`, `env.example` et, pour le cinéma, le fichier SWAG. Place les fichiers dans un dossier de ton serveur, copie `env.example` vers `.env` et configure les variables comme indiqué plus bas.
 
@@ -172,11 +172,22 @@ Les affiches et fonds proviennent exclusivement du serveur Jellyfin configuré. 
 
 ### Bibliothèque musicale Redify
 
-Dans l'Activity, sélectionne l'onglet configuré par `NAVIDROME_NAME` (par exemple Redify). L'accueil présente les albums récemment ajoutés, une sélection aléatoire, les genres disponibles et les playlists. Les onglets Albums, Artistes, Playlists et Titres proposent la recherche, la pagination et, selon la catégorie, des filtres et tris. Ouvre une fiche pour consulter ses titres ou les albums d'un artiste. Le bouton + ajoute à la file ; un album ou une playlist de 100 titres maximum peut être ajouté en entier ou dans un ordre aléatoire. La file partagée peut contenir 200 titres au maximum.
+Dans l'Activity, sélectionne l'onglet configuré par `NAVIDROME_NAME` (par exemple Redify). L'accueil présente les albums récemment ajoutés, une sélection aléatoire, les genres disponibles et les playlists. Les onglets Albums, Artistes, Playlists et Titres proposent la recherche, la pagination et, selon la catégorie, des filtres et tris. Ouvre une fiche pour consulter ses titres ou les albums d'un artiste. Le bouton Lecture lance immédiatement le morceau, l’album ou la playlist (100 titres maximum) sans effacer les titres déjà en attente. Le menu Options permet d’écouter ensuite ou d’ajouter à la file ; un album ou une playlist peut aussi être lancé en ordre aléatoire. La file partagée peut contenir 200 titres au maximum.
 
-Le lecteur permanent montre le morceau en cours, la pochette, la durée, la progression et les contrôles pause/reprise, suivant et arrêt. La file détaillée est accessible à tout instant. Le son reste lu dans le vocal par le bot Discord, pas dans le navigateur : tous les membres du vocal entendent la même lecture. Le volume se règle dans Discord côté utilisateur ; la barre de progression est informative, sans déplacement dans un morceau. Les playlists affichées sont celles auxquelles le compte Navidrome configuré a accès. Aucun changement de configuration n'est nécessaire pour une Activity déjà en fonctionnement. Le mode bot musical sans Activity reste disponible.
+Le lecteur permanent montre le morceau en cours, la pochette, la durée, la progression et les contrôles pause/reprise, précédent (ou recommencer après trois secondes), suivant, mélange de la file, répétition du titre ou de la file et arrêt. La file détaillée permet de lancer un titre immédiatement, de le déplacer, de le retirer ou de vider la file. Les icônes sont vectorielles locales, sans service externe. Le son reste lu dans le vocal par le bot Discord, pas dans le navigateur : tous les membres du vocal entendent la même lecture. Le volume se règle dans Discord côté utilisateur ; la barre de progression est informative, sans déplacement dans un morceau. Les playlists affichées sont celles auxquelles le compte Navidrome configuré a accès. Aucun changement de configuration n'est nécessaire pour une Activity déjà en fonctionnement. Le mode bot musical sans Activity reste disponible.
 
 Les pochettes sont chargées depuis Navidrome via les mêmes références temporaires privées que le catalogue vidéo (320 px, cache serveur borné). Les URL, clés et chemins de fichiers du serveur musical restent côté serveur. Les mises à jour de la progression ne reconstruisent pas la bibliothèque ; l'interface ne lance aucun flux audio supplémentaire.
+
+### Administration privée des accès
+
+Dans le vocal du serveur principal, lance `/admin`, puis ouvre l’onglet **Administration**. Seul le propriétaire du serveur défini par `DISCORD_GUILD_ID` peut y accéder par défaut. Pour réserver strictement le panneau à ton compte, même si le propriétaire du serveur change, renseigne `DISCORD_ADMIN_USER_ID` avec ton **identifiant utilisateur Discord** (pas l’identifiant de l’application). Aucun autre administrateur Discord n’a accès au panneau. Le panneau reste disponible pour ce compte même si le bot ou les modules sont suspendus.
+
+- **Global** : suspendre toutes les utilisations (sans exception) ou modifier les autorisations par défaut pour le bot, le cinéma et la musique.
+- **Serveurs** : les nouveaux serveurs sont refusés par défaut. Invite le bot sur un serveur, puis autorise-le dans le panneau ; les commandes s’enregistrent à chaud. Désactiver un serveur bloque ses commandes et flux sans redémarrage. Le panneau public `/dashboard` demeure réservé au serveur principal, et le bot conserve une seule connexion vocale musicale simultanée.
+- **Rôles** : sélectionne un serveur et un rôle ; définis pour chacun des trois accès Hériter, Autoriser ou Bloquer. Le refus d’un rôle prime sur l’autorisation d’un autre rôle.
+- **Utilisateurs** : choisis un membre en vocal ou colle l’identifiant d’un utilisateur Discord. Une règle individuelle explicite prime sur les règles de rôle et les valeurs par défaut. Bloquer le bot bloque les deux modules. Une autorisation individuelle ne contourne jamais un serveur bloqué ni la suspension globale.
+- Les règles sont enregistrées dans `/app/data/access-policy.json` (volume Docker existant, à conserver). Les modifications du panneau sont appliquées aux API, commandes et tickets médias sans redémarrage ; les changements de rôles Discord eux-mêmes sont revalidés au plus tard au prochain cycle de 30 secondes. La lecture déjà mise en tampon ou téléchargée ne peut pas être effacée à distance.
+- Si `DISCORD_ALLOWED_ROLE_ID` est configuré, il reste une condition supplémentaire sur le serveur principal. Retire cette variable si tu veux gérer toutes les autorisations de rôle uniquement depuis le panneau. Le son reste diffusé dans le salon vocal : il n’est pas possible de masquer le son à un membre individuel présent dans ce vocal. Pour cela, utilise les permissions des salons Discord.
 
 ### Fluidité et diagnostic (Debug)
 

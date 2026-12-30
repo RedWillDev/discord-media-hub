@@ -43,8 +43,8 @@ test('Administration : propriétaire unique ou ID explicite, jamais un deuxième
   assert.equal(b.isAdmin(owner),true);assert.equal(b.isAdmin(moderator),false);
   b.config.adminUserId=guest;assert.equal(b.isAdmin(owner),false);assert.equal(b.isAdmin(guest),true);
 });
-test('HTTP : accès par module et serveur, révocation de liens existants, admin non contournable',async t=>{
-  const p=new AccessPolicy(null,primary),config={clientId:'123',secret:'private',token:'private',guildId:primary,roleId:'',cinema:true,music:true};
+for(const explicit of [false,true])test('HTTP : accès par module et serveur, révocation de liens existants, '+(explicit?'exemption du seul ID configuré':'admin non exempt par défaut'),async t=>{
+  const p=new AccessPolicy(null,primary,explicit?owner:null),config={clientId:'123',secret:'private',token:'private',guildId:primary,adminUserId:explicit?owner:'',roleId:'',cinema:true,music:true};
   let user=owner,requestGuild=primary,requestChannel=channel;const calls=[];let roles=[role];
   const bot={access:p,client:{isReady:()=>true},present:()=>true,authorized:async()=>{},isAdmin:id=>id===owner,accessContext:async(u,c)=>({guildId:c===channel2?second:primary,roleIds:u===guest?roles:[]}),cachedAccessContext:()=>context(),adminGuilds:()=>[{id:primary,primary:true,roles:[{id:role,name:'A'}]},{id:second,primary:false,roles:[{id:role,name:'A'}]}],adminMembers:()=>[],registerGuild:async g=>calls.push(g),applyAccessPolicy:()=>calls.push('policy'),snapshot:()=>({current:null,queue:[],queueCount:0,status:'idle'}),enqueue:async()=>{},control:async()=>{}};
   const jellyfin={search:async()=>[{title:'Film privé'}],getItem:async id=>({Id:id,Name:'Film'}),item:i=>({id:i.Id,title:i.Name,duration:90}),playback:async()=>new URL('http://jellyfin.private/Videos/film/main.m3u8')};
@@ -64,6 +64,20 @@ test('HTTP : accès par module et serveur, révocation de liens existants, admin
   assert.equal((await call('/api/admin/policy',listener,{revision:0,action:'defaults',enabled:false,defaults})).status,403);
   assert.equal((await call('/api/admin',admin)).status,200);
   const mutate=(input)=>call('/api/admin/policy',admin,{revision:p.data.revision,...input});
+  let secondaryAdmin;
+  if(explicit){
+    const connected=await login(owner,second,channel2);assert.equal(connected.status,200);
+    const data=await connected.json();secondaryAdmin=data.session;
+    assert.deepEqual(data.access,{admin:true,cinema:true,music:true,bot:true});
+    assert.equal((await call('/api/admin',secondaryAdmin)).status,200);
+    assert.equal((await call('/api/movies',secondaryAdmin)).status,200);
+    assert.equal((await call('/api/music/state',secondaryAdmin)).status,200);
+    assert.equal((await mutate({action:'user',userId:owner,rules:{bot:'deny',cinema:'deny',music:'deny'}})).status,200);
+    assert.equal((await call('/api/movies',secondaryAdmin)).status,200);
+    // Forge the administrator ID in the payload: only Discord's OAuth identity counts.
+    user=guest;requestGuild=second;requestChannel=channel2;
+    assert.equal((await call('/api/token',null,{code:'code',userId:owner,guildId:second,channelId:channel2,instanceId:'i-'+channel2})).status,403);
+  }
   const chosen=await (await call('/api/room/select',admin,{id:'film'})).json();
   const stream=await (await call('/api/room/stream',listener,{mediaVersion:chosen.mediaVersion})).json();assert.ok(stream.url);
   assert.equal((await mutate({action:'user',userId:guest,rules:{...inherit,cinema:'deny'}})).status,200);
@@ -85,8 +99,31 @@ test('HTTP : accès par module et serveur, révocation de liens existants, admin
   assert.equal((await call('/api/music/state',other)).status,403);
   assert.equal((await mutate({action:'defaults',enabled:false,defaults})).status,200);
   assert.equal((await call('/api/music/state',listener)).status,403);
-  assert.equal((await call('/api/movies',admin)).status,403);
+  assert.equal((await call('/api/movies',admin)).status,explicit?200:403);
+  if(explicit){
+    assert.equal((await call('/api/movies',secondaryAdmin)).status,200);
+    assert.equal((await call('/api/music/state',secondaryAdmin)).status,200);
+    assert.deepEqual(await (await call('/api/access',secondaryAdmin)).json(),{admin:true,cinema:true,music:true,bot:true});
+    assert.equal((await login(owner,second,channel2)).status,200);
+    assert.equal((await login(guest,second,channel2)).status,403);
+  }
   assert.equal((await call('/api/admin',admin)).status,200);
   assert.equal((await mutate({action:'defaults',enabled:true,defaults})).status,200);
   assert.equal((await call('/api/music/state',listener)).status,200);
+});
+
+test('Exemption personnelle : ignore serveur, rôles, interdiction individuelle et suspension, jamais pour un autre ID',()=>{
+  const p=new AccessPolicy(null,primary,owner);
+  update(p,{action:'guild',guildId:second,allowed:false});
+  update(p,{action:'user',userId:owner,rules:{bot:'deny',cinema:'deny',music:'deny'}});
+  update(p,{action:'role',guildId:second,roleId:role,rules:{bot:'deny',cinema:'deny',music:'deny'}});
+  update(p,{action:'defaults',enabled:false,defaults:{bot:false,cinema:false,music:false}});
+  for(const scope of ['bot','cinema','music']){
+    assert.equal(p.allowed(owner,scope,context(second,[role])),true);
+    assert.equal(p.allowed(guest,scope,context(second,[role])),false);
+    assert.equal(p.allowed(moderator,scope,context()),false);
+  }
+  assert.equal(p.allowed(owner,'unknown',context()),false);
+  assert.equal(p.guildAllowed(second),false);
+  assert.equal(new AccessPolicy(null,primary).isExempt(owner),false);
 });

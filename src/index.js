@@ -11,7 +11,7 @@ try {
   const navidrome=config.music?new Navidrome(config.navidrome):null;
   const jellyfin=config.cinema?new Jellyfin(config.jellyfin):null;
   stage='autorisations';
-  const access=new AccessPolicy('data/access-policy.json',config.guildId);
+  const access=new AccessPolicy('data/access-policy.json',config.guildId,config.adminUserId);
   stage='connexion Discord';
   bot=new Bot(config,navidrome,access);
   await bot.start();

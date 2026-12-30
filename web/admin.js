@@ -29,7 +29,7 @@ export function createAdminPanel({document,api,onChanged=async()=>{}}){
   function renderGlobal(){
     const area=$('adGlobal'),{enabled,defaults}=data.policy;
     const emergency=el('label','ad-toggle'),checkbox=el('input');checkbox.type='checkbox';checkbox.checked=enabled;
-    const text=el('span','');text.append(el('strong','','Bot actif'),el('small','','Désactive-le pour bloquer immédiatement tous les accès, sans exception.'));emergency.append(checkbox,text);
+    const text=el('span','');text.append(el('strong','','Bot actif'),el('small','',data.adminExempt?'Désactive-le pour bloquer immédiatement tous les accès sauf ton compte.':'Désactive-le pour bloquer immédiatement les accès aux médias.'));emergency.append(checkbox,text);
     const fields=el('div','ad-rules'),controls={};
     for(const scope of scopes){const label=el('label','',names[scope]+' par défaut'),select=options([['true','Autoriser'],['false','Bloquer']],String(defaults[scope]));controls[scope]=select;label.append(select);fields.append(label);}
     area.replaceChildren(emergency,fields,button('Appliquer les règles globales',()=>save({action:'defaults',enabled:checkbox.checked,defaults:Object.fromEntries(scopes.map(s=>[s,controls[s].value==='true']))}),'ad-button ad-primary'));

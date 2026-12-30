@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process';
 import {Readable} from 'node:stream';
 import {StartupError} from './startup.js';
 import {ActivityLaunches} from './activity-launches.js';
+import {discordUserId} from './access-policy.js';
 import {musicQueue,addTracks,finishTrack,previousTrack,editQueue,validRepeat} from './music-queue.js';
 import {LiveDashboard} from './live-dashboard.js';
 import {dashboardCommand,dashboardPayload,menuPrefix,menuActions,queryActions,searchModal,searchResultPayload,queueText,queuePayload} from './dashboard.js';
@@ -38,8 +39,9 @@ export class Bot {
       if(!m || oldState.guild.id!==m.connection.joinConfig.guildId) return;
       if(newState.id===this.client.user?.id && newState.channelId!==m.channel) this.stop();
       else if(oldState.channelId===m.channel && oldState.channel?.members.filter(x=>!x.user.bot).size===0) this.stop();
+      else if(oldState.channelId===m.channel && newState.channelId!==m.channel)this.applyAccessPolicy();
     });
-    this.client.on(Events.GuildCreate,g=>{if(this.access?.guildAllowed(g.id))void this.registerGuild(g.id).catch(()=>console.warn('Commandes Discord non enregistrées.'));});
+    this.client.on(Events.GuildCreate,g=>{if(this.shouldRegisterGuild(g.id))void this.registerGuild(g.id).catch(()=>console.warn('Commandes Discord non enregistrées.'));});
     this.client.on(Events.Error,()=>console.error('Erreur Gateway Discord.'));
   }
   async start() {
@@ -59,17 +61,19 @@ export class Bot {
     this.startupStage='commandes slash';
     console.log('Serveur trouvé. Enregistrement des commandes…');
     await this.registerGuild(guild.id);
-    for(const other of this.client.guilds.cache.values())if(other.id!==guild.id&&this.access?.guildAllowed(other.id))await this.registerGuild(other.id).catch(()=>console.warn('Commandes non enregistrées sur un serveur autorisé.'));
+    for(const other of this.client.guilds.cache.values())if(other.id!==guild.id&&this.shouldRegisterGuild(other.id))await this.registerGuild(other.id).catch(()=>console.warn('Commandes non enregistrées sur un serveur autorisé.'));
     console.log('Bot connecté ; commandes enregistrées.');
     await this.liveDashboard.start(this.client);
     if(this.config.cinema)void this.checkActivitySettings();
   }
   commands(){
-    const cmds=[dashboardCommand()];
+    const cmds=[dashboardCommand({adminOverride:discordUserId(this.config.adminUserId)})];
     if(this.config.cinema) cmds.push(command('cinema','Ouvrir '+(this.config.names?.cinema||'Jellyfin')+' dans le salon vocal'),new SlashCommandBuilder().setName('admin').setDescription('Ouvrir le panneau des autorisations').toJSON());
     if(this.config.music) cmds.push(command('play','Ajouter un morceau '+(this.config.names?.music||'Navidrome'),'Titre ou artiste'),command('album','Ajouter un album','Nom de l’album'),command('playlist','Ajouter une playlist','Nom de la playlist'),command('radio','Ajouter des titres aléatoires'),command('queue','Afficher la file musicale'),command('pause','Mettre en pause'),command('resume','Reprendre'),command('skip','Passer au morceau suivant'),command('stop','Arrêter et quitter le vocal'));
     return cmds;
   }
+  isExempt(user){return discordUserId(this.config.adminUserId)&&user===this.config.adminUserId;}
+  shouldRegisterGuild(id){return id===this.config.guildId||discordUserId(this.config.adminUserId)||!!this.access?.guildAllowed(id);}
   async registerGuild(id){
     const guild=this.client.guilds.cache.get(id);if(!guild)throw fail('Invite d’abord le bot sur ce serveur.',400);
     await guild.commands.set(this.commands());
@@ -81,6 +85,7 @@ export class Bot {
   }
   async accessContext(user,channel,{force=false}={}){
     const {guild}=this.voiceMembership(user,channel);
+    if(this.isExempt(user))return {guildId:guild.id,roleIds:[]};
     let member=guild.members.cache.get(user)||guild.voiceStates.cache.get(user)?.member;
     if(force||this.access?.hasRoles(guild.id)||this.config.roleId&&guild.id===this.config.guildId)member=await guild.members.fetch({user,force:true});
     return {guildId:guild.id,roleIds:member?[...member.roles.cache.keys()]:[],member};
@@ -109,7 +114,7 @@ export class Bot {
   async authorized(user,channel,scope=null) {
     const {guild,voice}=this.voiceMembership(user,channel);
     const context=await this.accessContext(user,channel);
-    if(this.config.roleId&&guild.id===this.config.guildId&&!context.roleIds.includes(this.config.roleId))throw fail('Rôle Discord requis.',403);
+    if(!this.isExempt(user)&&this.config.roleId&&guild.id===this.config.guildId&&!context.roleIds.includes(this.config.roleId))throw fail('Rôle Discord requis.',403);
     if(scope)this.access?.assert(user,scope,context);
     return voice;
   }
@@ -123,6 +128,7 @@ export class Bot {
   applyAccessPolicy() {
     const m=this.music;if(!m||!this.access)return;
     const guild=this.guildForChannel(m.channel),members=guild?.channels.cache.get(m.channel)?.members;
+    if(guild?.voiceStates.cache.get(this.config.adminUserId)?.channelId===m.channel&&this.isExempt(this.config.adminUserId))return;
     if(!this.access.data.enabled||!this.access.guildAllowed(guild?.id)||members&&!members.some(member=>!member.user.bot&&this.access.allowed(member.id,'music',{guildId:guild.id,roleIds:[...member.roles.cache.keys()]})))this.stop();
   }
   authorizeCinemaInteraction(i,channel,adminOnly=false) {
@@ -131,11 +137,11 @@ export class Bot {
     const {guild}=this.voiceMembership(i.user.id,channel);
     const roleIds=Array.isArray(i.member?.roles)?i.member.roles:[...(i.member?.roles?.cache?.keys()||[])];const context={guildId:guild.id,roleIds};
     if(adminOnly){
-      if(guild.id!==this.config.guildId||!this.isAdmin(i.user.id))throw fail('Administration réservée au compte propriétaire.',403);
+      if((guild.id!==this.config.guildId&&!this.isExempt(i.user.id))||!this.isAdmin(i.user.id))throw fail('Administration réservée au compte propriétaire.',403);
       return;
     }
     if(this.access&&!this.access.allowed(i.user.id,'cinema',context)&&!(this.config.music&&this.access.allowed(i.user.id,'music',context)))throw fail('Accès désactivé par l’administrateur.',403);
-    if(this.config.roleId&&guild.id===this.config.guildId){
+    if(!this.isExempt(i.user.id)&&this.config.roleId&&guild.id===this.config.guildId){
       const roles=i.member?.roles;
       if(!(Array.isArray(roles)?roles.includes(this.config.roleId):roles?.cache?.has(this.config.roleId)))throw fail('Rôle Discord requis.',403);
     }
@@ -252,13 +258,13 @@ export class Bot {
     this.liveDashboard?.request();
   }
   async postDashboard(i) {
-    if(i.guildId!==this.config.guildId)throw fail('Le panneau public est réservé au serveur principal.',403);
+    if(i.guildId!==this.config.guildId&&!this.isExempt(i.user.id))throw fail('Le panneau public est réservé au serveur principal.',403);
     if(this.access&&!this.isAdmin(i.user.id))this.access.assert(i.user.id,'bot',{guildId:i.guildId,roleIds:Array.isArray(i.member?.roles)?i.member.roles:[...(i.member?.roles?.cache?.keys()||[])]});
-    if(!i.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild))throw fail('Seule une personne pouvant gérer le serveur peut installer ce menu.',403);
+    if(!this.isExempt(i.user.id)&&!i.memberPermissions?.has(PermissionsBitField.Flags.ManageGuild))throw fail('Seule une personne pouvant gérer le serveur peut installer ce menu.',403);
     if(!i.channel?.isSendable())throw fail('Choisis un salon textuel où le bot peut envoyer des messages.');
     await i.deferReply({flags:MessageFlags.Ephemeral});
-    const message=await i.channel.send(dashboardPayload(this.config,this.snapshot(this.music?.connection?.joinConfig?.guildId===this.config.guildId?this.music.channel:undefined)));
-    if(this.config.music)this.liveDashboard?.register(message);
+    const message=await i.channel.send(dashboardPayload(this.config,this.snapshot(i.guildId===this.config.guildId&&this.music?.connection?.joinConfig?.guildId===i.guildId?this.music.channel:undefined)));
+    if(this.config.music&&i.guildId===this.config.guildId)this.liveDashboard?.register(message);
     await i.editReply({content:'Panneau installé. Tu peux épingler le message dans ce salon.',allowedMentions:{parse:[]}});
   }
   async menuInteraction(i,channel) {
@@ -307,7 +313,7 @@ export class Bot {
     }
   }
   async interaction(i) {
-    if(i.guildId!==this.config.guildId&&!this.access?.guildAllowed(i.guildId)){if(i.guildId&&i.isChatInputCommand())try{await i.reply({content:'Ce serveur n’est pas autorisé.',flags:MessageFlags.Ephemeral});}catch{}return;}
+    if(!i.guildId||(i.guildId!==this.config.guildId&&!this.access?.guildAllowed(i.guildId)&&!this.isExempt(i.user.id))){if(i.guildId&&i.isChatInputCommand())try{await i.reply({content:'Ce serveur n’est pas autorisé.',flags:MessageFlags.Ephemeral});}catch{}return;}
     const chat=i.isChatInputCommand();
     const menu=(i.isButton()||i.isModalSubmit()||i.isStringSelectMenu())&&i.customId?.startsWith(menuPrefix);
     if(!chat&&!menu)return;

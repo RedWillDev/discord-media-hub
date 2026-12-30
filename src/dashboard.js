@@ -31,8 +31,10 @@ const musicControls=()=>row(
   button('stop','Arrêter','⏹️',ButtonStyle.Danger)
 );
 
-export function dashboardCommand() {
-  return new SlashCommandBuilder().setName('dashboard').setDescription('Installer le menu Media Hub dans ce salon').setDefaultMemberPermissions(PermissionsBitField.Flags.ManageGuild).toJSON();
+export function dashboardCommand({adminOverride=false}={}) {
+  const cmd=new SlashCommandBuilder().setName('dashboard').setDescription('Installer le menu Media Hub dans ce salon');
+  cmd.setDefaultMemberPermissions(adminOverride?null:PermissionsBitField.Flags.ManageGuild);
+  return cmd.toJSON();
 }
 export function dashboardPayload(config,state={current:null,queue:[],status:'idle'},coverName) {
   const title=escapeMarkdown(config.dashboard?.title||'Media Hub');

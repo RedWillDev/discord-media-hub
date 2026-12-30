@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ApplicationFlags,ChannelType,MessageFlags,PermissionsBitField} from 'discord.js';
 import {Bot} from '../src/bot.js';
+import {AccessPolicy} from '../src/access-policy.js';
 import {ActivityLaunches} from '../src/activity-launches.js';
 import {menuPrefix} from '../src/dashboard.js';
 function fixture({voice=true,role=true,channel='voice',button=false,permissions=true,launchError,cinema=true}={}){
@@ -34,4 +35,35 @@ test('échec de lancement : message utile sans révéler le token ou les détail
 test('les paramètres de l’application sont contrôlés au démarrage sans lancer de séance',async()=>{
   const {b}=fixture();b.client.application={fetch:async()=>({flags:{has:flag=>flag===ApplicationFlags.Embedded},interactionsEndpointURL:null})};
   await b.checkActivitySettings();assert.equal(b.activityEnabled,true);
+});
+
+test('ID administrateur : Activity et commandes sans rôle, sur les serveurs bloqués, avec suspension active',async()=>{
+  const {b,i,calls}=fixture({role:false});
+  const owner='111111111111111111',guest='222222222222222222',foreign='333333333333333333';
+  b.config.adminUserId=owner;b.access=new AccessPolicy(null,'guild',owner);
+  b.access.data.enabled=false;
+  const guild=b.client.guilds.cache.get('guild');
+  guild.voiceStates.cache.set(owner,{channelId:'voice'});
+  i.user.id=owner;
+  assert.equal(b.shouldRegisterGuild(foreign),true);
+  assert.equal(b.commands().find(c=>c.name==='dashboard').default_member_permissions,null);
+  assert.equal(await b.authorized(owner,'voice','music'),guild.channels.cache.get('voice'));
+  await b.interaction(i);
+  assert.equal(calls[0][0],'launch');
+  // Foreign guild is NOT actually authorized in the access policy.
+  b.client.guilds.cache.delete('guild');guild.id=foreign;b.client.guilds.cache.set(foreign,guild);i.guildId=foreign;
+  assert.equal(b.access.guildAllowed(foreign),false);
+  await b.interaction(i);
+  assert.equal(calls[1][0],'launch');
+  i.commandName='admin';await b.interaction(i);assert.equal(calls[2][0],'launch');
+  i.commandName='cinema';i.user.id=guest;await b.interaction(i);assert.match(calls[3][1].content,/serveur n’est pas autorisé/);
+  i.user.id=owner;i.replied=false;guild.voiceStates.cache.delete(owner);await b.interaction(i);assert.match(calls[4][1].content,/Rejoins/);
+});
+test('Une suspension conserve la musique pour le propriétaire présent, puis l’arrête après son départ',()=>{
+  const {b}=fixture();const owner='111111111111111111';
+  b.config.adminUserId=owner;b.access=new AccessPolicy(null,'guild',owner);b.access.data.enabled=false;
+  const guild=b.client.guilds.cache.get('guild');guild.voiceStates.cache.set(owner,{channelId:'voice'});
+  let stopped=0;b.stop=()=>{stopped++;};b.music={channel:'voice'};
+  b.applyAccessPolicy();assert.equal(stopped,0);
+  guild.voiceStates.cache.delete(owner);b.applyAccessPolicy();assert.equal(stopped,1);
 });

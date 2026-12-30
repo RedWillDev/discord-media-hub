@@ -20,14 +20,17 @@ function validate(data){
   return {revision:data.revision,enabled:data.enabled,defaults:{...data.defaults},users:structuredClone(data.users),guilds:structuredClone(guilds),roles:structuredClone(roles),updatedBy:discordUserId(data.updatedBy)?data.updatedBy:null,updatedAt:Number.isFinite(data.updatedAt)?data.updatedAt:null};
 }
 export class AccessPolicy{
-  constructor(path=null,primaryGuildId=null){
-    this.path=path;this.primaryGuildId=primaryGuildId;this.data=fresh();
+  constructor(path=null,primaryGuildId=null,adminUserId=null){
+    this.path=path;this.primaryGuildId=primaryGuildId;this.adminUserId=discordUserId(adminUserId)?adminUserId:null;this.data=fresh();
     if(path){try{this.data=validate(JSON.parse(readFileSync(path,'utf8')));}catch(e){if(e.code!=='ENOENT')throw e;}}
   }
   snapshot(){return structuredClone(this.data);}
-  guildAllowed(guildId){return this.data.guilds[guildId]??(this.primaryGuildId===null||guildId===this.primaryGuildId);}
+  isExempt(user){return !!this.adminUserId&&user===this.adminUserId;}
+  guildAllowed(guildId){return Object.hasOwn(this.data.guilds,guildId)?this.data.guilds[guildId]:(this.primaryGuildId===null||guildId===this.primaryGuildId);}
   hasRoles(guildId){return Object.keys(this.data.roles[guildId]||{}).length>0;}
   allowed(user,scope='bot',{guildId=this.primaryGuildId,roleIds=[]}={}){
+    if(!scopes.includes(scope))return false;
+    if(this.isExempt(user))return true;
     const {enabled,defaults,users,roles}=this.data;
     const resolve=s=>{
       const individual=users[user]?.[s];if(individual==='allow'||individual==='deny')return individual==='allow';

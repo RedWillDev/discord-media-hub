@@ -1,5 +1,7 @@
 /* RedFlix: projection room. Full-bleed film stills, tall posters, vermilion.
    Shared typography, controls, search, rails, spacing and feedback live in design-system.css. */
+.rf-role{color:var(--muted);font-size:var(--text-sm);margin:0 0 var(--space-3)}
+.rf-role[data-owner=true]{color:var(--success)}
 .rf-session{display:flex;align-items:center;gap:var(--space-3);background:var(--success-surface);border:1px solid var(--success-border);border-radius:var(--radius-card);padding:var(--space-3) var(--space-4);margin-bottom:var(--space-4)}
 .rf-session-mark{width:8px;height:8px;background:var(--success);border-radius:50%;flex:0 0 8px}
 .rf-session-text{min-width:0;flex:1;display:grid;gap:2px}
@@ -43,7 +45,7 @@
 .rf-watch-nav{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);margin:var(--space-2) 0 var(--space-4)}
 .rf-watch-room{display:flex;align-items:center;gap:var(--space-2);font-size:var(--text-xs);color:var(--muted)}
 .rf-watch .cinema-player:not(.cinema-immersive){background:var(--surface);border-color:var(--border);border-radius:var(--radius-card);overflow:hidden}
-.rf-watch .cinema-player:not(.cinema-immersive) .screen{max-height:65vh;min-height:145px}
+.rf-watch .cinema-player:not(.cinema-immersive) .screen{width:100%;max-width:100%;max-height:none;min-height:0}
 @media(min-width:1450px){.rf-grid{--card-min:170px}}
 @media(max-width:900px){.rf-hero-content,.rf-detail-hero .rf-hero-content{width:76%}.rf-hero-art{left:23%}}
 @media(max-width:600px){

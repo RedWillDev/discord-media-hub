@@ -4,14 +4,29 @@ export const positionAt = (state, now=Date.now()) => Math.max(0, Math.min(state.
 export class Rooms {
   constructor(now=Date.now) { this.now=now; this.rooms=new Map(); }
   get(channel) {
-    if(!this.rooms.has(channel)) this.rooms.set(channel,{host:null,item:null,position:0,playing:false,autoplayPending:false,updatedAt:this.now(),revision:0,seekVersion:0,mediaVersion:null});
+    if(!this.rooms.has(channel)) this.rooms.set(channel,{host:null,hostReservedUntil:0,item:null,position:0,playing:false,autoplayPending:false,updatedAt:this.now(),revision:0,seekVersion:0,mediaVersion:null});
     return this.rooms.get(channel);
   }
-  claim(channel,user,hostPresent) {
-    const r=this.get(channel);
-    if(!r.host || !hostPresent(r.host)) r.host=user;
+  claim(channel,user,hostPresent,preferred=null) {
+    const r=this.get(channel),now=this.now();
+    const old=r.host;
+    if(!r.host){
+      r.host=preferred?.user||user;
+      r.hostReservedUntil=preferred?.user&&preferred.user!==user?now+(preferred.grace||0):0;
+    }else if(hostPresent(r.host)){
+      // Once the launcher has authenticated, closing the Activity releases the role immediately.
+      r.hostReservedUntil=0;
+    }else if(now>=r.hostReservedUntil){
+      r.host=user;r.hostReservedUntil=0;
+    }
+    if(old!==r.host)r.revision++;
     return r;
   }
+  release(channel,user){
+    const r=this.rooms.get(channel);
+    if(r?.host===user)r.hostReservedUntil=0;
+  }
+  sweep(activeKeys){for(const key of this.rooms.keys())if(!activeKeys.has(key))this.rooms.delete(key);}
   assertHost(channel,user) {
     if(this.get(channel).host!==user) throw Object.assign(new Error('Seul l’organisateur peut contrôler la séance.'),{status:403});
   }
@@ -46,6 +61,6 @@ export class Rooms {
     const r=this.get(channel);
     const position=positionAt(r,this.now());
     if(r.playing&&r.item?.duration>0&&position>=r.item.duration){Object.assign(r,{position,playing:false,autoplayPending:false,updatedAt:this.now(),revision:r.revision+1});}
-    return {item:r.item,host:r.host,canControl:r.host===user,playing:r.playing,autoplayPending:r.autoplayPending,position,revision:r.revision,seekVersion:r.seekVersion,mediaVersion:r.mediaVersion};
+    return {item:r.item,host:r.host,canControl:r.host===user,waitingForHost:r.hostReservedUntil>this.now(),playing:r.playing,autoplayPending:r.autoplayPending,position,revision:r.revision,seekVersion:r.seekVersion,mediaVersion:r.mediaVersion};
   }
 }

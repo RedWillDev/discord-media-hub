@@ -1,3 +1,4 @@
+import {activityFetcher,instanceId} from '../test-support/discord-activity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {playbackPlan,normalizeCapabilities,filterNativeManifest,pinNativeCopyUrl,copyOptions,audioCompatibilityOptions,probeNativePlayback} from '../src/native-playback.js';
@@ -67,10 +68,10 @@ test('URLs Jellyfin : fichier statique ou uniquement copy/copy, jamais de param�
 test('proxy direct natif : Range 206, HEAD, confidentialité, changement et contrôle d’accès',async t=>{
   const {jelly,requests}=fixture();let inVoice=true;
   const config={clientId:'123',secret:'private',guildId:'guild1',roleId:'',cinema:true,music:false},channel='123456789012345678';
-  const {app,close}=createApp({config,bot:{client:{isReady:()=>true},present:()=>inVoice,authorized:async()=>{}},jellyfin:jelly,fetcher:async url=>url.endsWith('oauth2/token')?Response.json({access_token:'oauth'}):Response.json({id:'host'})});
+  const {app,close}=createApp({config,bot:{client:{isReady:()=>true},present:()=>inVoice,authorized:async()=>{}},jellyfin:jelly,fetcher:activityFetcher(config,channel,async url=>url.endsWith('oauth2/token')?Response.json({access_token:'oauth'}):Response.json({id:'host'}))});
   const server=app.listen(0,'127.0.0.1');t.after(()=>{close();server.close();});await new Promise(r=>server.once('listening',r));const root='http://127.0.0.1:'+server.address().port;
   const call=(path,body,session,extra={})=>fetch(root+path,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'content-type':'application/json'}),...(session?{authorization:'Bearer '+session}:{})},body:body===undefined?undefined:JSON.stringify(body),...extra});
-  const session=(await (await call('/api/token',{code:'code',channelId:channel,guildId:config.guildId})).json()).session;
+  const session=(await (await call('/api/token',{code:'code',channelId:channel,instanceId,guildId:config.guildId})).json()).session;
   const {mediaVersion}=await (await call('/api/room/select',{id:'movie'},session)).json();
   const stream=await (await call('/api/room/stream',{mediaVersion,capabilities:caps},session)).json();assert.equal(stream.transport,'direct');assert.match(stream.url,/^\.\/media\/[A-Za-z0-9_-]{32}\.mp4$/);assert.ok(!JSON.stringify(stream).includes('jellyfin.private'));
   const path='/api/'+stream.url.slice(2),res=await call(path,undefined,undefined,{headers:{Range:'bytes=2-4'}});

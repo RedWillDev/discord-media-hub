@@ -12,9 +12,17 @@ import {createPlayerDiagnostics,diagnosticRows} from './player-diagnostics.js';
 import {detectCapabilities,nextPlaybackStrategy} from './client-capabilities.js';
 import {createLibraryExplorer} from './library.js';
 import {createMusicExplorer} from './music-library.js';
+import {videoDimensions} from './video-metrics.js';
 
 const $=id=>document.getElementById(id);
 const video=$('video');
+function updateVideoDimensions(){
+  const dimensions=videoDimensions(video.videoWidth,video.videoHeight),badge=$('videoQuality');
+  if(!dimensions){badge.hidden=true;badge.textContent='';$('screen').style.removeProperty('--video-aspect');return;}
+  badge.textContent=dimensions.label;badge.title='Dimensions réellement décodées · format '+dimensions.ratio;badge.hidden=false;
+  $('screen').style.setProperty('--video-aspect',dimensions.aspect);
+}
+function resetVideoDimensions(){$('videoQuality').hidden=true;$('videoQuality').textContent='';$('screen').style.removeProperty('--video-aspect');}
 const capabilities=detectCapabilities(video);
 const overlay=createCinemaOverlay({document,panel:$('cinemaPlayer'),video,controls:document.querySelector('.cinema-controls'),settingsButton:$('playerSettings'),keepVisible:()=>!$('debugPanel').hidden||!$('cinemaError').hidden});
 const display=createCinemaDisplay({document,panel:$('cinemaPlayer'),button:$('fullscreen'),background:[document.querySelector('header'),document.querySelector('.tabs'),$('catalogView'),document.querySelector('.rf-watch-nav'),document.querySelector('footer'),$('music')],onChange:overlay.setExpanded});
@@ -177,7 +185,7 @@ async function loadVideo(state) {
     if(hls){hls.destroy();hls=null;}
     autoplay.pause();autoplay.reset();video.removeAttribute('src');video.load();
     synchronizer.reset();diagnostics.reset();debugRemote=null;debugFetchedAt=0;debugFetching=null;
-    loaded=state.mediaVersion;loadedKey=key;currentTransport=transport;currentStrategy=strategy;currentCopyAudio=result.copyAudio!==false;$('emptyVideo').hidden=true;$('videoQuality').hidden=true;
+    loaded=state.mediaVersion;loadedKey=key;currentTransport=transport;currentStrategy=strategy;currentCopyAudio=result.copyAudio!==false;$('emptyVideo').hidden=true;resetVideoDimensions();
     if(transport==='direct'){
       video.src=source;
       directTimeout=setTimeout(()=>{if(videoGeneration===gen&&video.readyState<1)streamFailed(key,transport,strategy);},20000);
@@ -220,6 +228,9 @@ function sync(state) {
 }
 async function refreshRoom(){
   const old=room;const next=await api('/room');if(room&&next.revision<room.revision)return;room=next;
+  $('catalogRole').hidden=false;
+  $('catalogRole').dataset.owner=String(next.canControl);
+  setText($('catalogRole'),next.canControl?'Tu organises la séance.':next.waitingForHost?'L’organisateur rejoint l’Activity…':'Spectateur · seul l’organisateur peut lancer un film.');
   $('sessionBanner').hidden=!next.item;
   setText($('sessionTitle'),next.item?.title||'');
   setText($('sessionStatus'),next.autoplayPending?'Préparation de la séance':next.playing?'Séance en cours':'Séance en pause');
@@ -287,9 +298,10 @@ $('audioTrack').addEventListener('change',()=>act(async()=>{if(!room?.item)retur
 $('subtitleTrack').addEventListener('change',()=>act(async()=>{if(!room?.item)return;const previousChoice=subtitleIndex,newChoice=$('subtitleTrack').value===''?null:Number($('subtitleTrack').value);if(newChoice!==null&&!trackOptions.subtitles.some(t=>t.index===newChoice&&t.method==='text')){renderTracks();throw new Error('Les sous-titres graphiques imposeraient un réencodage vidéo.');}subtitleIndex=newChoice;notice();try{await applySubtitle(room);}catch(e){subtitleIndex=previousChoice;renderTracks();throw e;}}));
 video.addEventListener('timeupdate',updateTime);
 video.addEventListener('error',()=>{if(currentTransport&&(currentTransport==='direct'||!hls)&&loadedKey)streamFailed(loadedKey,currentTransport,currentStrategy,{decodeFailure:[3,4].includes(video.error?.code),retryable:video.error?.code===2});});
-video.addEventListener('loadedmetadata',()=>{stopDirectTimer();if(video.videoHeight){$('videoQuality').textContent=video.videoHeight+'p';$('videoQuality').hidden=false;}if(room)sync(room);});
+video.addEventListener('loadedmetadata',()=>{stopDirectTimer();updateVideoDimensions();if(room)sync(room);});
 video.addEventListener('canplay',()=>{if(fallbackChoice?.key===loadedKey&&!subtitleIndex)notice();if(failedStream?.key===loadedKey){failedStream=null;if($('error').textContent==='Erreur réseau. Nouvelle tentative avec vidéo originale.')clearError();}if(room)sync(room);});
-video.addEventListener('resize',()=>{if(video.videoHeight){$('videoQuality').textContent=video.videoHeight+'p';$('videoQuality').hidden=false;}});
+video.addEventListener('resize',updateVideoDimensions);
+video.addEventListener('emptied',resetVideoDimensions);
 video.addEventListener('ended',()=>{if(room?.canControl&&room.playing)void api('/room/control',{action:'pause'}).catch(()=>{});});
 async function init(){
   const config=await api('/config');
@@ -301,7 +313,7 @@ async function init(){
   if(!new URLSearchParams(location.search).has('frame_id'))throw new Error('Ouvre Media Hub via /cinema dans le chat de ton salon vocal Discord.');
   sdk=new DiscordSDK(config.clientId);await sdk.ready();
   const {code}=await sdk.commands.authorize({client_id:config.clientId,response_type:'code',state:'',prompt:'none',scope:['identify']});
-  const auth=await api('/token',{code,channelId:sdk.channelId,guildId:sdk.guildId});
+  const auth=await api('/token',{code,channelId:sdk.channelId,guildId:sdk.guildId,instanceId:sdk.instanceId});
   session=auth.session;
   const identity=await sdk.commands.authenticate({access_token:auth.access_token});
   library.setIdentity(identity?.user?.id);
@@ -315,4 +327,8 @@ async function init(){
     finally{polling=false;}
   },2000);
 }
+window.addEventListener('pagehide',event=>{
+  if(event.persisted||!session)return;
+  void fetch(prefix+'/logout',{method:'POST',headers:{Authorization:'Bearer '+session,'Content-Type':'application/json'},body:'{}',keepalive:true}).catch(()=>{});
+});
 init().catch(e=>{displayError(e.message);$('loading').hidden=true;$('status').textContent='Non connecté';});

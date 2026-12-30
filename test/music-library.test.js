@@ -1,3 +1,4 @@
+import {activityFetcher,instanceId} from '../test-support/discord-activity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {MusicLibrary,musicOffset} from '../src/music-library.js';
@@ -71,11 +72,11 @@ test('API Activity : catalogue, ajout par groupe et aléatoire, file complète e
   const {nav}=fixture();let inVoice=true,queued=[],action;
   const config={clientId:'123',secret:'private',guildId:'guild1',roleId:'',cinema:true,music:true},channel='123456789012345678';
   const bot={client:{isReady:()=>true},present:()=>inVoice,authorized:async()=>{},snapshot:(c,limit)=>{assert.equal(c,channel);assert.equal(limit,200);return {current:song,queue:[song2],queueCount:1,status:'playing',position:12};},enqueue:async(u,c,tracks)=>{assert.equal(u,'host');assert.equal(c,channel);queued=tracks;},control:async(u,c,a)=>{action=a;}};
-  const {app,close}=createApp({config,bot,navidrome:nav,fetcher:async url=>url.endsWith('oauth2/token')?Response.json({access_token:'oauth'}):Response.json({id:'host'})});
+  const {app,close}=createApp({config,bot,navidrome:nav,fetcher:activityFetcher(config,channel,async url=>url.endsWith('oauth2/token')?Response.json({access_token:'oauth'}):Response.json({id:'host'}))});
   const server=app.listen(0,'127.0.0.1');t.after(()=>{close();server.close();});await new Promise(r=>server.once('listening',r));const root='http://127.0.0.1:'+server.address().port;
   const call=(path,body,session)=>fetch(root+path,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'content-type':'application/json'}),...(session?{authorization:'Bearer '+session}:{})},body:body===undefined?undefined:JSON.stringify(body)});
   assert.equal((await call('/api/music/library/home')).status,401);
-  const session=(await (await call('/api/token',{code:'code',channelId:channel,guildId:config.guildId})).json()).session;
+  const session=(await (await call('/api/token',{code:'code',channelId:channel,instanceId,guildId:config.guildId})).json()).session;
   const home=await (await call('/api/music/library/home',undefined,session)).json();
   assert.match(home.newest[0].art,/^\.\/art\/[A-Za-z0-9_-]{32}$/);
   const imagePath='/api/'+home.newest[0].art.slice(2);

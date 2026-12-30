@@ -3,6 +3,7 @@ import {joinVoiceChannel,createAudioPlayer,createAudioResource,AudioPlayerStatus
 import {spawn} from 'node:child_process';
 import {Readable} from 'node:stream';
 import {StartupError} from './startup.js';
+import {ActivityLaunches} from './activity-launches.js';
 import {LiveDashboard} from './live-dashboard.js';
 import {dashboardCommand,dashboardPayload,menuPrefix,menuActions,queryActions,searchModal,searchResultPayload,queueText,queuePayload} from './dashboard.js';
 
@@ -28,7 +29,7 @@ export class Bot {
   constructor(config,navidrome) {
     this.config=config;this.nav=navidrome;
     this.client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildVoiceStates]});
-    this.music=null;
+    this.music=null;this.activityLaunches=new ActivityLaunches();
     this.liveDashboard=new LiveDashboard({config,nav:navidrome,snapshot:()=>this.snapshot(this.music?.channel)});
     this.client.on(Events.InteractionCreate,i=>this.interaction(i));
     this.client.on(Events.VoiceStateUpdate,(oldState,newState)=>{
@@ -101,15 +102,18 @@ export class Bot {
     this.authorizeCinemaInteraction(i,channel);
     if(i.channelId!==channel)return i.reply({content:'Ouvre le chat de ton salon vocal <#'+channel+'> et lance **/cinema**. Tu peux aussi utiliser le lanceur d’Activités Discord.',flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
     if(i.memberPermissions&&!i.memberPermissions.has(PermissionsBitField.Flags.UseEmbeddedActivities))throw fail('Permission Utiliser les activités manquante dans ce salon vocal.',403);
+    const finish=this.activityLaunches?.begin(channel,i.user.id);
+    let instanceId;
     try {
-      await i.launchActivity();
+      const response=await i.launchActivity({withResponse:true});
+      instanceId=response?.resource?.activityInstance?.id||response?.interaction?.activityInstanceId;
       console.log('[Cinéma] Discord a accepté le lancement de l’Activity.');
     }catch(error){
       const diagnosis=cinemaFailure(error,this.activityEnabled);
       console.warn('[Cinéma] '+diagnosis+' (code '+discordErrorCode(error)+').');
       if(['10062','40060'].includes(discordErrorCode(error)))return; // Expired or already acknowledged: a second callback cannot succeed.
       throw fail(diagnosis,400);
-    }
+    }finally{finish?.(instanceId);}
   }
   present(user,channel) {
     return this.client.guilds.cache.get(this.config.guildId)?.voiceStates.cache.get(user)?.channelId===channel;

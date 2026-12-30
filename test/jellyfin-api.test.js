@@ -1,3 +1,4 @@
+import {activityFetcher,instanceId} from '../test-support/discord-activity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readConfig} from '../src/config.js';
@@ -63,14 +64,14 @@ test('intégration HTTP : seules les infos utiles et les références opaques qu
     return unexpected?Response.json({upstream:'http://jellyfin:8096',token:key}):new Response('segment',{headers:{'content-type':'video/mp2t'}});
   });
   const fetcher=async url=>url.endsWith('oauth2/token')?Response.json({access_token:'oauth'}):Response.json({id:'listener'});
-  const {app,close}=createApp({config,bot,jellyfin,fetcher});
+  const {app,close}=createApp({config,bot,jellyfin,fetcher:activityFetcher(config,channel,fetcher)});
   const server=app.listen(0,'127.0.0.1');t.after(()=>{close();server.close();});await new Promise(r=>server.once('listening',r));
   const root='http://127.0.0.1:'+server.address().port;
   const call=(path,body,session)=>fetch(root+path,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'content-type':'application/json'}),...(session?{authorization:'Bearer '+session}:{})},body:body===undefined?undefined:JSON.stringify(body)});
   const safe=async response=>{const output=await response.text();for(const secret of [key,'http://jellyfin:8096','/private/movies','jellyfin.local'])assert.ok(!output.includes(secret),secret);return output;};
   const cfg=await call('/api/config');assert.equal(cfg.headers.get('x-robots-tag'),'noindex, nofollow, noarchive');await safe(cfg);
   assert.equal((await call('/api/movies')).status,401);
-  const session=JSON.parse(await safe(await call('/api/token',{code:'code',channelId:channel,guildId:config.guildId}))).session;
+  const session=JSON.parse(await safe(await call('/api/token',{code:'code',channelId:channel,instanceId,guildId:config.guildId}))).session;
   await safe(await call('/api/movies',undefined,session));
   const room=JSON.parse(await safe(await call('/api/room/select',{id:item.Id},session)));
   const {url}=JSON.parse(await safe(await call('/api/room/stream',{mediaVersion:room.mediaVersion},session)));assert.match(url,/^\.\/media\/[A-Za-z0-9_-]{32}\.m3u8$/);

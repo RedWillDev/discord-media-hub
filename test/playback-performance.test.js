@@ -1,3 +1,4 @@
+import {activityFetcher,instanceId} from '../test-support/discord-activity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPlaybackSync} from '../web/playback-sync.js';
@@ -58,10 +59,10 @@ test('API diagnostic : seulement le flux authentifié, DeviceId propre et donné
     return Response.json(item);
   });
   const config={clientId:'123',secret:'private',guildId:'guild1',roleId:'',cinema:true,music:false},channel='123456789012345678';
-  const {app,close}=createApp({config,bot:{client:{isReady:()=>true},present:()=>inVoice,authorized:async()=>{}},jellyfin:jelly,fetcher:async url=>url.endsWith('oauth2/token')?Response.json({access_token:'oauth'}):Response.json({id:identity})});
+  const {app,close}=createApp({config,bot:{client:{isReady:()=>true},present:()=>inVoice,authorized:async()=>{}},jellyfin:jelly,fetcher:activityFetcher(config,channel,async url=>url.endsWith('oauth2/token')?Response.json({access_token:'oauth'}):Response.json({id:identity}))});
   const server=app.listen(0,'127.0.0.1');t.after(()=>{close();server.close();});await new Promise(r=>server.once('listening',r));const root='http://127.0.0.1:'+server.address().port;
   const call=(path,body,session)=>fetch(root+path,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'content-type':'application/json'}),...(session?{authorization:'Bearer '+session}:{})},body:body===undefined?undefined:JSON.stringify(body)});
-  const login=async()=> (await (await call('/api/token',{code:'code',channelId:channel,guildId:config.guildId})).json()).session;
+  const login=async()=> (await (await call('/api/token',{code:'code',channelId:channel,instanceId,guildId:config.guildId})).json()).session;
   const host=await login();identity='guest';const guest=await login();
   const state=await (await call('/api/room/select',{id:'film'},host)).json();const mediaVersion=state.mediaVersion;
   const path='/api/room/diagnostics?mediaVersion='+mediaVersion;

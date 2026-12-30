@@ -1,3 +1,4 @@
+import {activityFetcher,instanceId} from '../test-support/discord-activity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Rooms,positionAt} from '../src/rooms.js';
@@ -72,15 +73,15 @@ test('HTTP intégration : accès non authentifié interdit, OAuth vérifié, HLS
   const bot={client:{isReady:()=>true},present:(u,c)=>present&&u==='user1'&&c===channel,authorized:async(u,c)=>{if(!present||u!=='user1'||c!==channel)throw Object.assign(new Error('Interdit'),{status:403});}};
   const jellyfin={item:v=>({id:v.Id,title:v.Name,duration:90}),getItem:async id=>({Id:id,Name:'Film test'}),search:async()=>[],playback:async()=>new URL('http://jellyfin/Videos/abc/master.m3u8'),request:async url=>new Response(url.pathname.endsWith('.m3u8')?'#EXTM3U\nsegment.ts?api_key=SECRET\n':'sample segment',{headers:{'content-type':url.pathname.endsWith('.m3u8')?'application/vnd.apple.mpegurl':'video/mp2t'}})};
   const fetcher=async url=>url.endsWith('oauth2/token')?Response.json({access_token:'oauth'}):Response.json({id:'user1'});
-  const {app,close}=createApp({config,bot,jellyfin,fetcher});
+  const {app,close}=createApp({config,bot,jellyfin,fetcher:activityFetcher(config,channel,fetcher)});
   const server=app.listen(0,'127.0.0.1');
   t.after(()=>{close();server.close();});
   await new Promise(resolve=>server.once('listening',resolve));
   const root='http://127.0.0.1:'+server.address().port;
   const call=(path,body,session)=>fetch(root+path,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'content-type':'application/json'}),...(session?{authorization:'Bearer '+session}:{})},body:body===undefined?undefined:JSON.stringify(body)});
   assert.equal((await call('/api/room')).status,401);
-  assert.equal((await call('/api/token',{code:'code',channelId:channel,guildId:'other'})).status,403);
-  const login=await call('/api/token',{code:'code',channelId:channel,guildId:'guild1'});
+  assert.equal((await call('/api/token',{code:'code',channelId:channel,instanceId,guildId:'other'})).status,403);
+  const login=await call('/api/token',{code:'code',channelId:channel,instanceId,guildId:'guild1'});
   const session=(await login.json()).session;assert.ok(session);
   const selected=await call('/api/room/select',{id:'abc'},session);
   const room=await selected.json();assert.equal(room.item.title,'Film test');

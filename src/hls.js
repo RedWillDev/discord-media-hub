@@ -60,7 +60,7 @@ export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
   const entry=tickets.get(req.params.ticket);
   if(!entry) throw new MediaError('Flux expiré',404);
   const session=await check(entry.session);
-  if(rooms.get(session.channel).mediaVersion!==entry.version) throw new MediaError('Flux remplacé',410);
+  if(rooms.get(session.roomKey??session.channel).mediaVersion!==entry.version) throw new MediaError('Flux remplacé',410);
   const direct=session.playback?.ticket===req.params.ticket&&session.playback.transport==='direct';
   const playback=direct?session.playback:null;
   const subtitles=/\/Subtitles\/\d+\/0\/Stream\.vtt$/i.test(entry.url.pathname);
@@ -72,7 +72,7 @@ export async function serveHls(req,res,{tickets,jellyfin,check,rooms}) {
   const closed=()=>abort.abort();
   res.once('close',closed);
   let monitor=null,checking=false;
-  if(direct){monitor=setInterval(async()=>{if(checking)return;checking=true;try{await check(entry.session);if(rooms.get(session.channel).mediaVersion!==entry.version||session.playback!==playback||!tickets.get(req.params.ticket))throw new Error('Flux remplacé');}catch{abort.abort();res.destroy();}finally{checking=false;}},5000);monitor.unref?.();}
+  if(direct){monitor=setInterval(async()=>{if(checking)return;checking=true;try{await check(entry.session);if(rooms.get(session.roomKey??session.channel).mediaVersion!==entry.version||session.playback!==playback||!tickets.get(req.params.ticket))throw new Error('Flux remplacé');}catch{abort.abort();res.destroy();}finally{checking=false;}},5000);monitor.unref?.();}
   try {
     const deviceId=session.playback?.version===entry.version?session.playback.deviceId:undefined;
     const r=await jellyfin.request(entry.url,{signal:abort.signal,deviceId,...(direct&&req.method==='HEAD'?{method:'HEAD'}:{}),headers:{...(range?{Range:range}:{}),'Accept-Encoding':'identity'}});

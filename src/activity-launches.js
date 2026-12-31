@@ -7,7 +7,7 @@ export class ActivityLaunches {
   sweep(){
     for(const [id,hint] of this.hints)if(this.clock()-hint.at>LAUNCH_TTL)this.hints.delete(id);
   }
-  begin(channel,user){
+  begin(channel,user,tab=null){
     this.sweep();const at=this.clock(),order=++this.sequence;let resolve;
     const promise=new Promise(r=>{resolve=r;});
     const pending=this.pending.get(channel)||new Set();this.pending.set(channel,pending);pending.add(promise);
@@ -15,7 +15,7 @@ export class ActivityLaunches {
       // Multiple /cinema calls may join the same existing Activity. Never overwrite the first.
       if(validInstanceId(instanceId)){
         const old=this.hints.get(instanceId);
-        if(!old||order<old.order){while(this.hints.size>=500&&!old)this.hints.delete(this.hints.keys().next().value);this.hints.set(instanceId,{channel,user,at,order});}
+        if(!old||order<old.order){while(this.hints.size>=500&&!old)this.hints.delete(this.hints.keys().next().value);this.hints.set(instanceId,{channel,user,at,order,...(['cinema','music','admin'].includes(tab)?{tab}:{})});}
       }
       pending.delete(promise);if(!pending.size)this.pending.delete(channel);resolve();
     };
@@ -42,11 +42,11 @@ export async function verifyActivityInstance({fetcher,config,instanceId,user,cha
     try{response=await fetcher(url,{headers:{Authorization:'Bot '+config.token},signal:AbortSignal.timeout(6000),redirect:'error'});}
     catch{throw Object.assign(new Error('Vérification Discord indisponible.'),{status:502});}
     if(response.status===404&&attempt+1<attempts)continue;
-    if(response.status===404||response.status===403)throw Object.assign(new Error('Discord ne reconnaît pas cette Activity. Relance-la dans le vocal.'),{status:403});
+    if(response.status===404||response.status===403)throw Object.assign(new Error('Discord ne reconnaît pas cette Activity. Relance-la dans Discord.'),{status:403});
     if(!response.ok)throw Object.assign(new Error('Vérification Discord indisponible.'),{status:502});
     const data=await response.json();
-    if(data.application_id!==config.clientId||data.instance_id!==instanceId||data.location?.kind!=='gc'||data.location.channel_id!==channel||data.location.guild_id!==config.guildId||!Array.isArray(data.users))throw Object.assign(new Error('Tu dois être connecté à cette Activity dans le vocal autorisé.'),{status:403});
+    if(data.application_id!==config.clientId||data.instance_id!==instanceId||data.location?.kind!==(config.guildId===null?'pc':'gc')||data.location.channel_id!==channel||(config.guildId===null?data.location.guild_id!=null:data.location.guild_id!==config.guildId)||!Array.isArray(data.users))throw Object.assign(new Error('Tu dois être connecté à cette Activity dans le salon autorisé.'),{status:403});
     if(data.users.includes(user))return data;
   }
-  throw Object.assign(new Error('Tu dois être connecté à cette Activity dans le vocal autorisé.'),{status:403});
+  throw Object.assign(new Error('Tu dois être connecté à cette Activity dans le salon autorisé.'),{status:403});
 }

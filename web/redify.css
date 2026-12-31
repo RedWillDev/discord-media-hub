@@ -239,3 +239,7 @@
   body[data-module=music] #music .rd-dock-side{position:absolute;grid-area:auto;inset:10px 12px auto auto;gap:4px}
   body[data-module=music] #music .rd-dock-side .rd-voice-status{display:none}
 }
+.rd-progress #rdPersonalSeek{width:100%;min-width:0;flex:1;accent-color:var(--accent)}
+.rd-personal-volume{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:var(--text-xs);white-space:nowrap;max-width:120px}.rd-personal-volume input{width:68px;min-width:0;accent-color:var(--accent)}
+@media(max-width:680px){.rd-personal-volume span{display:none}.rd-personal-volume input{width:48px}}
+@media(max-height:360px) and (max-width:600px){.rd-personal-volume{display:none}}

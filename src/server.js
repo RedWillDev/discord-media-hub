@@ -10,6 +10,7 @@ import {Library,libraryOffset} from './library.js';
 import {Artwork} from './artwork.js';
 import {MusicLibrary,musicOffset} from './music-library.js';
 import {validMode,shuffleTracks} from './music-queue.js';
+import {PersonalMusic,servePersonalAudio} from './personal-music.js';
 import {AccessPolicy,discordUserId} from './access-policy.js';
 import {validInstanceId,verifyActivityInstance,HOST_GRACE} from './activity-launches.js';
 
@@ -20,7 +21,7 @@ function validQuery(q){return String(q||'').trim().slice(0,120);}
 function optionalTrack(value){if(value===undefined||value===null)return null;if(!Number.isSafeInteger(value)||value<0||value>65535)throw error('Piste invalide.',400);return value;}
 export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Date.now,dmScheduler=null,access=bot.access||new AccessPolicy(null,config.guildId,config.adminUserId)}) {
   const app=express();app.disable('x-powered-by');
-  const rooms=new Rooms(clock),tickets=new Tickets(),sessions=new Map(),library=new Library(jellyfin),artwork=new Artwork(jellyfin,{navidrome}),musicLibrary=new MusicLibrary(navidrome);
+  const rooms=new Rooms(clock),tickets=new Tickets(),sessions=new Map(),audioTickets=new Map(),library=new Library(jellyfin),artwork=new Artwork(jellyfin,{navidrome}),musicLibrary=new MusicLibrary(navidrome);
   const musicArt=req=>id=>artwork.issueMusic(req.sessionId,id);
   const artFor=req=>(id,type,variant,tag)=>artwork.issue(req.sessionId,id,type,variant,tag);
   let totalAuth=0;
@@ -36,7 +37,7 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
     return rooms.claim(s.roomKey,s.user,host=>activeInRoom(s.roomKey,host),preferred);
   }
   function dropSession(id){
-    const s=sessions.get(id);sessions.delete(id);tickets.revokeSession(id);artwork.revokeSession(id);
+    const s=sessions.get(id);sessions.delete(id);s?.personalMusic?.close();tickets.revokeSession(id);artwork.revokeSession(id);
     if(s&&!activeInRoom(s.roomKey,s.user))rooms.release(s.roomKey,s.user);
   }
   // A personal Activity installation does not require the bot to be a guild
@@ -86,11 +87,11 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
   async function refreshIdentity(s){await refreshRoles(s);s.admin=await bot.isAdmin?.(s.user)===true;}
   function moduleAccess(s,scope){
     if(!config[scope])throw error('Module désactivé.',404);
-    if(s.external&&scope==='music')throw error('Invite le bot sur ce serveur pour utiliser la musique dans le vocal.',403);
+    if(s.external&&!access.isExempt(s.user))throw error('Accès administrateur requis.',403);
     if(!rolesAllow(s))throw error('Rôle Discord requis.',403);
     access.assert(s.user,scope,s.context);
   }
-  function capabilities(s){return {admin:!!s.admin,cinema:!!config.cinema&&rolesAllow(s)&&access.allowed(s.user,'cinema',s.context),music:!s.external&&!!config.music&&rolesAllow(s)&&access.allowed(s.user,'music',s.context),bot:!s.external&&rolesAllow(s)&&access.allowed(s.user,'bot',s.context),...(s.external?{external:true}:{})};}
+  function capabilities(s){return {admin:!!s.admin,cinema:!!config.cinema&&rolesAllow(s)&&access.allowed(s.user,'cinema',s.context),music:!!config.music&&rolesAllow(s)&&access.allowed(s.user,'music',s.context),bot:!s.external&&rolesAllow(s)&&access.allowed(s.user,'bot',s.context),...(s.external?{external:true,personalMusic:!!config.music,privateChannel:s.guildId===null}:{})};}
   async function check(id,scope=null) {
     const s=sessions.get(id);
     if(!s||s.expires<=clock()){if(s)dropSession(id);throw error('Session expirée : relance l’Activity.',401);}
@@ -112,8 +113,9 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
   app.post('/api/token',async(req,res)=>{
     if(!config.cinema)throw error('Activity désactivée.',404);
     if(totalAuth>=15||sessions.size>=200)throw error('Trop de connexions.',429);
-    const {code,channelId,guildId,instanceId}=req.body||{};
-    if(typeof code!=='string'||code.length>500||!/^\d{17,20}$/.test(channelId||'')||typeof guildId!=='string'||(guildId!==config.guildId&&!discordUserId(guildId)))throw error('Ouvre l’Activity depuis le serveur vocal autorisé.',403);
+    const {code,channelId,guildId:requestedGuild,instanceId}=req.body||{};
+    const guildId=requestedGuild==null||requestedGuild===''?null:requestedGuild;
+    if(typeof code!=='string'||code.length>500||!/^\d{17,20}$/.test(channelId||'')||(guildId!==null&&guildId!==config.guildId&&!discordUserId(guildId)))throw error('Ouvre l’Activity depuis le serveur vocal autorisé.',403);
     if(!validInstanceId(instanceId))throw error('Relance l’Activity pour obtenir un identifiant de séance.',400);
     totalAuth++;
     try {
@@ -123,9 +125,9 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
       const who=await fetcher('https://discord.com/api/v10/users/@me',{headers:{Authorization:'Bearer '+data.access_token},signal:AbortSignal.timeout(12000),redirect:'error'});
       if(!who.ok)throw error('Identité Discord introuvable.',401);
       const user=await who.json();
-      if(guildId!==config.guildId&&!access.guildAllowed(guildId)&&!access.isExempt(user.id))throw error('Ouvre l’Activity depuis le serveur vocal autorisé.',403);
+      if((guildId===null||guildId!==config.guildId&&!access.guildAllowed(guildId))&&!access.isExempt(user.id))throw error('Ouvre l’Activity depuis le serveur vocal autorisé.',403);
       const admin=await bot.isAdmin?.(user.id)===true;
-      const external=bot.inGuild?.(guildId)===false;
+      const external=guildId===null||bot.inGuild?.(guildId)===false;
       if(external&&(!admin||!access.isExempt(user.id)))throw error('Le bot doit être invité sur ce serveur.',403);
       let roleAllowed=true,context={guildId,roleIds:[]};
       if(!external){
@@ -137,13 +139,16 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
       // Slash and button launches carry a server-verified instance ID. Wait for the
       // callback if a guest authenticates while Discord is still returning it.
       await bot.activityLaunches?.wait(channelId);
-      const hint=external?null:bot.activityLaunches?.get(instanceId,channelId);
-      const preferred=hint&&access.allowed(hint.user,'cinema',bot.cachedAccessContext?.(hint.user,channelId)||{guildId,roleIds:[]})&&bot.present(hint.user,channelId)?{user:hint.user,grace:HOST_GRACE}:null;
+      const hint=bot.activityLaunches?.get(instanceId,channelId);
+      const preferred=!external&&hint&&access.allowed(hint.user,'cinema',bot.cachedAccessContext?.(hint.user,channelId)||{guildId,roleIds:[]})&&bot.present(hint.user,channelId)?{user:hint.user,grace:HOST_GRACE}:null;
       const id=token(),now=clock();
       const session={user:user.id,channel:channelId,guildId,context:{guildId,roleIds:context.roleIds},roomKey:instanceId,expires:now+SESSION_TTL,lastSeen:now,checkedAt:now,adminCheckedAt:now,admin,roleAllowed,external,activityVerifiedAt:external?now:null,playback:null};
+      if(external&&config.music)session.personalMusic=new PersonalMusic(id,audioTickets);
       sessions.set(id,session);
       if(capabilities(session).cinema)claim(session,preferred);
-      res.set('Cache-Control','no-store').json({access_token:data.access_token,session:id,access:capabilities(session)});
+      const granted=capabilities(session);
+      const initialTab=external&&hint?.user===session.user&&granted[hint.tab]===true&&['cinema','music','admin'].includes(hint.tab)?hint.tab:null;
+      res.set('Cache-Control','no-store').json({access_token:data.access_token,session:id,access:granted,...(initialTab?{initialTab}:{})});
     } finally {totalAuth--;}
   });
   app.use('/api',(_,res,next)=>{res.set('Cache-Control','private, no-store');next();});
@@ -295,6 +300,7 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
     req.params.ticket=req.params.ticket.replace(/\.(?:m3u8|vtt|mp4|webm|mkv)$/,'');
     await serveHls(req,res,{tickets,jellyfin,check:id=>check(id,'cinema'),rooms});
   });
+  app.get('/api/audio/:ticket',async(req,res)=>servePersonalAudio(req,res,{tickets:audioTickets,check,navidrome}));
   app.get('/api/music/search',musicAuth,async(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
     const query=validQuery(req.query.q);res.json(query?(await navidrome.search(query)).map(track=>musicLibrary.track(track,musicArt(req))).filter(Boolean):[]);
@@ -317,18 +323,22 @@ export function createApp({config,bot,jellyfin,navidrome,fetcher=fetch,clock=Dat
   });
   app.get('/api/music/state',musicAuth,(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
-    res.json(musicLibrary.state(bot.snapshot(req.session.channel,200),musicArt(req)));
+    const personal=req.session.personalMusic;
+    res.json({...musicLibrary.state(personal?personal.snapshot():bot.snapshot(req.session.channel,200),musicArt(req)),...(personal?personal.transport():{})});
   });
   app.post('/api/music/add',musicAuth,async(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
     const mode=req.body?.mode??'append';if(!validMode(mode))throw error('Mode de lecture invalide.',400);
     const tracks=await musicLibrary.enqueue(req.body?.kind??'song',req.body?.id);
     if(req.body?.shuffle===true)shuffleTracks(tracks);
-    await bot.enqueue(req.session.user,req.session.channel,tracks,mode);res.json({ok:true,count:tracks.length});
+    await check(req.sessionId,'music');
+    if(req.session.personalMusic)req.session.personalMusic.add(tracks,mode);
+    else await bot.enqueue(req.session.user,req.session.channel,tracks,mode);res.json({ok:true,count:tracks.length});
   });
   app.post('/api/music/control',musicAuth,async(req,res)=>{
     if(!config.music)throw error('Module musique désactivé.',404);
-    await bot.control(req.session.user,req.session.channel,req.body?.action,{mode:req.body?.mode,queueId:req.body?.queueId});res.json({ok:true});
+    if(req.session.personalMusic)req.session.personalMusic.control(req.body?.action,{mode:req.body?.mode,queueId:req.body?.queueId,position:req.body?.position,playbackId:req.body?.playbackId});
+    else await bot.control(req.session.user,req.session.channel,req.body?.action,{mode:req.body?.mode,queueId:req.body?.queueId});res.json({ok:true});
   });
   app.post('/api/logout',auth,(req,res)=>{dropSession(req.sessionId);res.json({ok:true});});
   app.use('/api',(_req,res)=>res.status(404).json({error:'Route inconnue.'}));

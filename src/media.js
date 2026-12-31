@@ -78,6 +78,10 @@ export class Navidrome {
   async stream(id, signal) {
     return fetchChecked(this.endpoint('stream',{id:validateId(id),format:'raw'}),{signal},this.fetcher);
   }
+  async personalStream(id,{format='raw',range,signal}={}){
+    if(!['raw','mp3'].includes(format))throw new MediaError('Format invalide.',400);
+    return fetchChecked(this.endpoint('stream',{id:validateId(id),format,...(format==='mp3'?{maxBitRate:'320'}:{})}),{signal,headers:{'Accept-Encoding':'identity',...(range?{Range:range}:{})}},this.fetcher);
+  }
 }
 const textSubtitleCodecs=new Set(['srt','subrip','ass','ssa','vtt','webvtt','text','mov_text','ttml','smi','sami']);
 const trackIndex=value=>Number.isSafeInteger(value)&&value>=0&&value<=65535;

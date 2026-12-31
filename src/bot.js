@@ -1,4 +1,4 @@
-import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,PermissionsBitField,Events,ChannelType,ApplicationFlags,ActionRowBuilder,ButtonBuilder,ButtonStyle} from 'discord.js';
+import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,PermissionsBitField,Events,ChannelType,ApplicationFlags,ApplicationIntegrationType,InteractionContextType,ActionRowBuilder,ButtonBuilder,ButtonStyle} from 'discord.js';
 import {joinVoiceChannel,createAudioPlayer,createAudioResource,AudioPlayerStatus,VoiceConnectionStatus,entersState,StreamType} from '@discordjs/voice';
 import {spawn} from 'node:child_process';
 import {Readable} from 'node:stream';
@@ -62,6 +62,7 @@ export class Bot {
     console.log('Serveur trouvé. Enregistrement des commandes…');
     await this.registerGuild(guild.id);
     for(const other of this.client.guilds.cache.values())if(other.id!==guild.id&&this.shouldRegisterGuild(other.id))await this.registerGuild(other.id).catch(()=>console.warn('Commandes non enregistrées sur un serveur autorisé.'));
+    if(this.config.cinema&&discordUserId(this.config.adminUserId))await this.registerPrivateCommands().catch(()=>console.warn('Commandes privées indisponibles : active User Install dans le portail Discord.'));
     console.log('Bot connecté ; commandes enregistrées.');
     await this.liveDashboard.start(this.client);
     if(this.config.cinema)void this.checkActivitySettings();
@@ -71,6 +72,22 @@ export class Bot {
     if(this.config.cinema) cmds.push(command('cinema','Ouvrir '+(this.config.names?.cinema||'Jellyfin')+' dans le salon vocal'),new SlashCommandBuilder().setName('admin').setDescription('Ouvrir le panneau des autorisations').toJSON());
     if(this.config.music) cmds.push(command('play','Ajouter un morceau '+(this.config.names?.music||'Navidrome'),'Titre ou artiste'),command('album','Ajouter un album','Nom de l’album'),command('playlist','Ajouter une playlist','Nom de la playlist'),command('radio','Ajouter des titres aléatoires'),command('queue','Afficher la file musicale'),command('pause','Mettre en pause'),command('resume','Reprendre'),command('skip','Passer au morceau suivant'),command('stop','Arrêter et quitter le vocal'));
     return cmds;
+  }
+  privateCommands(){
+    return [['cinema','Ouvrir Media Hub en privé'],['admin','Ouvrir le panneau privé'],['redify','Ouvrir le lecteur musical personnel']].filter(([name])=>name!=='redify'||this.config.music).map(([name,description])=>new SlashCommandBuilder().setName(name).setDescription(description).setIntegrationTypes(ApplicationIntegrationType.UserInstall).setContexts(InteractionContextType.BotDM,InteractionContextType.PrivateChannel).toJSON());
+  }
+  async registerPrivateCommands(){
+    // Individual upserts preserve Discord's default global Activity entry point.
+    for(const cmd of this.privateCommands())await this.client.application.commands.create(cmd);
+  }
+  async privateInteraction(i){
+    if(!['cinema','admin','redify'].includes(i.commandName))return;
+    if(!this.isExempt(i.user.id))return i.reply({content:'Cette Activity privée est réservée au propriétaire.',flags:MessageFlags.Ephemeral});
+    if(!this.config.cinema||i.commandName==='redify'&&!this.config.music)return i.reply({content:'Module désactivé.',flags:MessageFlags.Ephemeral});
+    const finish=this.activityLaunches?.begin(i.channelId,i.user.id,i.commandName==='redify'?'music':i.commandName);let instanceId;
+    try{const response=await i.launchActivity({withResponse:true});instanceId=response?.resource?.activityInstance?.id||response?.interaction?.activityInstanceId;}
+    catch(e){if(!['10062','40060'].includes(discordErrorCode(e)))try{await i.reply({content:cinemaFailure(e,this.activityEnabled),flags:MessageFlags.Ephemeral});}catch{}}
+    finally{finish?.(instanceId);}
   }
   isExempt(user){return discordUserId(this.config.adminUserId)&&user===this.config.adminUserId;}
   shouldRegisterGuild(id){return id===this.config.guildId||discordUserId(this.config.adminUserId)||!!this.access?.guildAllowed(id);}
@@ -330,6 +347,7 @@ export class Bot {
   }
   async interaction(i) {
     if(!i.guildId&&i.isButton()&&i.message?.author?.id===this.client.user?.id&&['mediahub:scheduled-dm:stop','mediahub:scheduled-dm:allow'].includes(i.customId))return this.dmPreference(i);
+    if(!i.guildId&&i.isChatInputCommand())return this.privateInteraction(i);
     if(!i.guildId||(i.guildId!==this.config.guildId&&!this.access?.guildAllowed(i.guildId)&&!this.isExempt(i.user.id))){if(i.guildId&&i.isChatInputCommand())try{await i.reply({content:'Ce serveur n’est pas autorisé.',flags:MessageFlags.Ephemeral});}catch{}return;}
     const chat=i.isChatInputCommand();
     const menu=(i.isButton()||i.isModalSubmit()||i.isStringSelectMenu())&&i.customId?.startsWith(menuPrefix);

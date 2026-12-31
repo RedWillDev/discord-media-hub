@@ -13,6 +13,7 @@ import {createPlayerDiagnostics,diagnosticRows} from './player-diagnostics.js';
 import {detectCapabilities,nextPlaybackStrategy} from './client-capabilities.js';
 import {createLibraryExplorer} from './library.js';
 import {createMusicExplorer} from './music-library.js';
+import {createPersonalAudio} from './personal-audio.js';
 import {videoDimensions} from './video-metrics.js';
 import {icon,setIcon,setIconLabel} from './icons.js';
 import {createAdminPanel} from './admin.js';
@@ -258,11 +259,24 @@ async function refreshRoom(){
   if(old&&old.canControl!==next.canControl)library.refreshPermissions();
   library.setCurrent(next.item?.id||null);
 }
-const music=createMusicExplorer({document,api,assetPrefix:prefix,onError:e=>displayError(e.message),refreshState:refreshMusic,scrollTop:()=>window.scrollTo({top:0,behavior:'auto'})});
+const personalAudio=createPersonalAudio({audio:$('rdPersonalAudio'),assetPrefix:prefix,onState:state=>music.updateState(state),onEvent:async(action,playbackId)=>{
+  await api('/music/control',{action,playbackId});await refreshMusic(true);
+},onError:e=>displayError(e.message)});
+async function musicApi(path,body){
+  if(permissions.personalMusic&&path==='/music/control'&&body){
+    if(body.action==='resume')personalAudio.resumeGesture();
+    if(body.action==='pause'||body.action==='stop')personalAudio.pauseGesture();
+    if(body.action==='previous')body={...body,position:personalAudio.position()};
+  }
+  return api(path,body);
+}
+$('rdPersonalSeek').addEventListener('input',()=>personalAudio.seek(Number($('rdPersonalSeek').value)));
+$('rdPersonalVolume').addEventListener('input',()=>personalAudio.volume(Number($('rdPersonalVolume').value)));
+const music=createMusicExplorer({document,api:musicApi,assetPrefix:prefix,onError:e=>displayError(e.message),refreshState:refreshMusic,scrollTop:()=>window.scrollTo({top:0,behavior:'auto'})});
 let musicRequest=null;
 async function refreshMusic(force=false) {
   if(force&&musicRequest)await musicRequest.catch(()=>{});
-  if(!musicRequest)musicRequest=api('/music/state').then(state=>music.updateState(state)).finally(()=>{musicRequest=null;});
+  if(!musicRequest)musicRequest=api('/music/state').then(state=>{if(state.personal)personalAudio.apply(state);else{personalAudio.clear();music.updateState(state);}}).finally(()=>{musicRequest=null;});
   return musicRequest;
 }
 let permissions={cinema:true,music:true,admin:false};
@@ -275,7 +289,7 @@ async function setTab(value){
   library.setVisible(value==='cinema'&&!$('catalogView').hidden);
   if(value==='cinema'&&!$('catalogView').hidden)ensureCatalog();
   const heading=value==='admin'?'Administration':value==='locked'?'Media Hub':appNames[value];
-  document.querySelector('.brand-icon').replaceChildren(icon(document,value==='music'?'music':'play'));setText($('brandName'),heading);setText($('brandSubtitle'),value==='cinema'?'Cinéma partagé':value==='music'?'Musique partagée':value==='admin'?'Autorisations':'Accès');
+  document.querySelector('.brand-icon').replaceChildren(icon(document,value==='music'?'music':'play'));setText($('brandName'),heading);setText($('brandSubtitle'),value==='cinema'?'Cinéma partagé':value==='music'?(permissions.personalMusic?'Écoute personnelle':'Musique partagée'):value==='admin'?'Autorisations':'Accès');
   for(const [id,v] of [['tabCinema','cinema'],['tabMusic','music'],['tabAdmin','admin']]){$(id).classList.toggle('active',value===v);$(id).setAttribute('aria-pressed',String(value===v));}
   music.setVisible(value==='music');document.title=heading+' · Media Hub';
   if(value==='music'){music.start();await refreshMusic();}else if(value==='cinema')await refreshRoom();else if(value==='admin')await admin.load();
@@ -283,11 +297,12 @@ async function setTab(value){
 function clearCinemaAccess(){
   stopDirectTimer();toggleDebug(false);void display.exit();autoplay.pause();videoGeneration++;room=null;loaded=null;loadedKey=null;currentTransport=null;clearSubtitle();if(hls){hls.destroy();hls=null;}video.removeAttribute('src');video.load();
 }
-async function applyAccess(next,initial=false){
+async function applyAccess(next,initial=false,initialTab=null){
   const old=permissions;permissions=next;
   for(const [id,key] of [['tabCinema','cinema'],['tabMusic','music'],['tabAdmin','admin']])$(id).hidden=!permissions[key];
   if(old.cinema&&!next.cinema)clearCinemaAccess();
-  const preferred=permissions.cinema?'cinema':permissions.music?'music':permissions.admin?'admin':'locked';
+  if(old.music&&!next.music||old.personalMusic&&!next.personalMusic)personalAudio.clear();
+  const preferred=initial&&['cinema','music','admin'].includes(initialTab)&&permissions[initialTab]?initialTab:permissions.cinema?'cinema':permissions.music?'music':permissions.admin?'admin':'locked';
   if(initial||(!permissions[tab]&&tab!==preferred))await setTab(preferred);
 }
 $('tabCinema').addEventListener('click',()=>act(()=>setTab('cinema')));
@@ -339,18 +354,19 @@ async function init(){
   const identity=await sdk.commands.authenticate({access_token:auth.access_token});
   library.setIdentity(identity?.user?.id);
   $('status').classList.add('ready');$('status').textContent=auth.access?.external?'Connecté · sans bot':'Connecté';
-  if(auth.access?.external)$('status').title='RedFlix et administration disponibles. Invite le bot sur ce serveur pour utiliser '+appNames.music+' dans le vocal.';
+  if(auth.access?.external)$('status').title='Mode personnel : écoute dans l’Activity, sans diffusion dans le vocal.';
   $('loading').hidden=true;$('app').hidden=false;
-  await applyAccess(auth.access||await api('/access'),true);
+  await applyAccess(auth.access||await api('/access'),true,auth.initialTab);
   const timer=setInterval(async()=>{
     if(stopped||polling)return;polling=true;
-    try{await applyAccess(await api('/access'));if(permissions.cinema)await refreshRoom();if(tab==='music'&&permissions.music)await refreshMusic();}
-    catch(e){if(e.status===403){try{await applyAccess(await api('/access'));return;}catch{}}displayError(e.message);if([401,403].includes(e.status)){stopped=true;clearInterval(timer);stopDirectTimer();toggleDebug(false);void display.exit();autoplay.pause();if(hls)hls.destroy();$('status').textContent='Déconnecté';$('status').classList.remove('ready');}}
+    try{await applyAccess(await api('/access'));if(permissions.cinema)await refreshRoom();if(permissions.music&&(tab==='music'||permissions.personalMusic&&personalAudio.hasTrack()))await refreshMusic();}
+    catch(e){if(e.status===403){try{await applyAccess(await api('/access'));return;}catch{}}displayError(e.message);if([401,403].includes(e.status)){stopped=true;personalAudio.clear();clearInterval(timer);stopDirectTimer();toggleDebug(false);void display.exit();autoplay.pause();if(hls)hls.destroy();$('status').textContent='Déconnecté';$('status').classList.remove('ready');}}
     finally{polling=false;}
   },2000);
 }
 window.addEventListener('pagehide',event=>{
   if(event.persisted||!session)return;
+  personalAudio.clear();
   void fetch(prefix+'/logout',{method:'POST',headers:{Authorization:'Bearer '+session,'Content-Type':'application/json'},body:'{}',keepalive:true}).catch(()=>{});
 });
 init().catch(e=>{displayError(e.message);$('loading').hidden=true;$('status').textContent='Non connecté';});

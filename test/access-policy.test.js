@@ -158,10 +158,10 @@ test('Activity personnelle : lecture et administration sans bot installé, seul 
   const login=(overrides={})=>call('/api/token',null,{code:'code',channelId:channel2,guildId:second,instanceId:'i-verified',...overrides});
   const response=await login();assert.equal(response.status,200);
   const {session,access:capabilities}=await response.json();
-  assert.deepEqual(capabilities,{admin:true,cinema:true,music:false,bot:false,external:true});
+  assert.deepEqual(capabilities,{admin:true,cinema:true,music:true,bot:false,external:true,personalMusic:true,privateChannel:false});
   assert.equal((await call('/api/admin',session)).status,200);
   assert.equal((await call('/api/movies',session)).status,200);
-  assert.equal((await call('/api/music/state',session)).status,403);
+  assert.equal((await call('/api/music/state',session)).status,200);
   const selected=await (await call('/api/room/select',session,{id:'film'})).json();assert.ok(selected.canControl);
   const stream=await (await call('/api/room/stream',session,{mediaVersion:selected.mediaVersion})).json();assert.ok(stream.url);
   assert.equal(localChecks,0);assert.equal(instanceCalls,1);

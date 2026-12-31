@@ -121,7 +121,7 @@ export function createMusicExplorer({document,api,assetPrefix,onError,refreshSta
   function home(data){
     genres=data.genres||[];
     const nodes=[],feature=data.newest[0]||data.discover[0];
-    const hero=el('div','rd-hero'),copy=el('div','rd-hero-copy');copy.append(el('p','rd-kicker','À DÉCOUVRIR'),el('h2','',feature?.title||'Ta musique, ensemble'),el('p','rd-hero-description',feature?[feature.artist,feature.year,feature.count+' titres'].filter(Boolean).join(' · '):'Choisis un titre pour lancer la musique dans le vocal.'));
+    const hero=el('div','rd-hero'),copy=el('div','rd-hero-copy');copy.append(el('p','rd-kicker','À DÉCOUVRIR'),el('h2','',feature?.title||'Ta musique, ensemble'),el('p','rd-hero-description',feature?[feature.artist,feature.year,feature.count+' titres'].filter(Boolean).join(' · '):(state.personal?'Choisis un titre pour lancer la lecture personnelle.':'Choisis un titre pour lancer la musique dans le vocal.')));
     if(feature){const actions=el('div','rd-hero-actions'),play=actionButton('play','Lire l’album','rd-button rd-primary',()=>add(feature,play,'now'));actions.append(play,btn('Voir l’album','rd-button rd-subtle',()=>detail(feature)));copy.append(actions);hero.append(copy,art(feature,'rd-hero-art'));}else hero.append(copy);
     nodes.push(hero);
     if(data.partial)nodes.push(el('p','rd-muted','Certaines sections sont temporairement indisponibles.'));
@@ -191,7 +191,7 @@ export function createMusicExplorer({document,api,assetPrefix,onError,refreshSta
       currentKey=key;const item=next.current;
       $('rdDockArt').replaceChildren(art(item));$('rdNowArt').replaceChildren(art(item));
       for(const name of ['rdDockTitle','rdNowTitle'])setText($(name),item?.title||'Aucun titre');
-      setText($('rdDockArtist'),item?.artist||'Musique dans le vocal');$('rdDockTitle').title=item?.title||'';$('rdDockArtist').title=item?.artist||'';setText($('rdNowArtist'),item?[item.artist,item.album].filter(Boolean).join(' · '):'Choisis un morceau depuis la bibliothèque.');
+      setText($('rdDockArtist'),item?.artist||(next.personal?'Écoute personnelle':'Musique dans le vocal'));$('rdDockTitle').title=item?.title||'';$('rdDockArtist').title=item?.artist||'';setText($('rdNowArtist'),item?[item.artist,item.album].filter(Boolean).join(' · '):'Choisis un morceau depuis la bibliothèque.');
     }
     markPlaying();
     const nextQueue=JSON.stringify(next.queue);
@@ -210,7 +210,15 @@ export function createMusicExplorer({document,api,assetPrefix,onError,refreshSta
     const duration=next.current?.duration||0,time=duration?Math.min(next.position,duration):next.position;
     $('rdProgress').max=duration||1;$('rdProgress').value=duration?time:0;setText($('rdElapsed'),fmt(time));setText($('rdDuration'),fmt(duration));
     const paused=['paused','autopaused'].includes(next.status),playing=next.status==='playing',repeat=next.repeat||'off';
-    setText($('rdStatus'),playing?'Dans le vocal':paused?'En pause':next.status==='buffering'?'Préparation…':'En attente');
+    setText($('rdStatus'),playing?(next.personal?'Lecture privée':'Dans le vocal'):next.failed?'Audio indisponible':paused?'En pause':next.status==='buffering'?'Préparation…':'En attente');
+    if($('rdQueueKicker'))setText($('rdQueueKicker'),next.personal?'LECTURE PRIVÉE':'SALON VOCAL');
+    $('rdDock')?.setAttribute('aria-label',next.personal?'Lecteur personnel':'Lecteur du salon vocal');
+    if($('rdPersonalSeek')){
+      $('rdProgress').hidden=!!next.personal;$('rdPersonalSeek').hidden=!next.personal;
+      $('rdPersonalSeek').max=duration||1;$('rdPersonalSeek').value=duration?time:0;$('rdPersonalSeek').disabled=!next.seekable;
+    }
+    if($('rdPersonalVolumeWrap'))$('rdPersonalVolumeWrap').hidden=!next.personal;
+    setIcon(document,$('rdStop'),'stop',next.personal?'Arrêter la lecture':'Arrêter et quitter le vocal');
     setIcon(document,$('rdPlay'),playing?'pause':'play',playing?'Pause':'Reprendre');
     setIcon(document,$('rdRepeat'),repeat==='one'?'repeatOne':'repeat',repeat==='one'?'Répétition : titre':repeat==='all'?'Répétition : file':'Répétition désactivée');
     $('rdRepeat').setAttribute('aria-pressed',String(repeat!=='off'));

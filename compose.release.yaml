@@ -1,6 +1,6 @@
 services:
   discord-media-hub:
-    image: ${MEDIA_HUB_IMAGE:-ghcr.io/redwilldev/discord-media-hub:0.3.7}
+    image: ${MEDIA_HUB_IMAGE:-ghcr.io/redwilldev/discord-media-hub:0.3.8}
     container_name: discord-media-hub
     restart: unless-stopped
     env_file: .env

@@ -157,8 +157,11 @@
         </nav>
         <p id="adNotice" role="status" class="ad-notice" hidden></p>
         <div id="adAccessSections" class="ad-section-grid">
+        <section class="ad-card"><div class="ad-section-heading"><h3>Salon actuel</h3></div><div id="adCurrentLocation"></div></section>
         <section class="ad-card"><div class="ad-section-heading"><h3>Accès globaux</h3><span id="adGlobalStatus" class="ad-state"></span></div><div id="adGlobal"></div></section>
         <section class="ad-card"><div class="ad-section-heading"><h3>Serveurs Discord</h3></div><p class="ad-muted">Invite d’abord le bot sur un serveur, puis autorise-le ici.</p><div id="adGuilds"></div></section>
+        <section class="ad-card"><div class="ad-section-heading"><h3>Salons du serveur sélectionné</h3></div><div id="adChannels"></div></section>
+        <section class="ad-card"><div class="ad-section-heading"><h3>Appels privés et Activities sans bot</h3></div><p class="ad-muted">Autorise un appel depuis son Activity. Seuls ses participants vérifiés par Discord pourront utiliser les médias ; les autres règles restent applicables.</p><div id="adActivityChannels"></div></section>
         <section class="ad-card"><div class="ad-section-heading"><h3>Autorisations par rôle</h3></div><p class="ad-muted">La permission Bot conditionne les deux modules. Une interdiction de rôle prime sur une autorisation de rôle. Une règle utilisateur explicite prime sur les rôles.</p><div id="adRoles"></div></section>
         <section class="ad-card"><div class="ad-section-heading"><h3>Autorisations individuelles</h3></div>
           <div class="ad-search-actions"><input id="adMemberSearch" type="search" placeholder="Chercher un membre" aria-label="Chercher un membre"><form id="adAddUser"><input id="adUserId" inputmode="numeric" placeholder="ID utilisateur Discord" aria-label="ID utilisateur Discord" maxlength="20"><button class="ad-button" type="submit">Sélectionner</button></form></div>

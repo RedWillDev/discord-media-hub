@@ -32,6 +32,11 @@ test('Commandes privées : installation utilisateur, propriétaire explicite, on
   const i={commandName:'redify',channelId:channel,user:{id:guest},reply:async()=>{denied++;},launchActivity:async()=>{launched++;return {resource:{activityInstance:{id:'instance'}}};}};
   await b.privateInteraction(i);assert.equal(denied,1);assert.equal(launched,0);
   await b.privateInteraction({...i,user:{id:owner}});assert.equal(launched,1);assert.equal(b.activityLaunches.get('instance',channel).tab,'music');
+  b.access=new AccessPolicy(null,guild,owner);
+  b.access.update(owner,{action:'activityChannel',channelId:channel,guildId:null,allowed:true,revision:0});
+  await b.privateInteraction(i);assert.equal(launched,2);
+  await b.privateInteraction({...i,commandName:'admin'});assert.equal(denied,2);
+  await b.privateInteraction({...i,channelId:'555555555555555555'});assert.equal(denied,3);
 });
 test('MP : vérification Discord, administration et lecture audio protégée sans vocal',async t=>{
   let user=owner,users=[owner,guest],kind='pc',now=1000;
@@ -43,7 +48,7 @@ test('MP : vérification Discord, administration et lecture audio protégée san
     assert.equal(id,'first');assert.ok(['raw','mp3'].includes(format));
     return new Response(new Uint8Array(range?[2,3]:[1,2,3,4]),{status:range?206:200,headers:{'content-type':'audio/mpeg','content-length':range?'2':'4','accept-ranges':'bytes',...(range?{'content-range':'bytes 1-2/4'}:{})}});
   }};
-  const jellyfin={search:async()=>[{title:'Film autorisé'}]};
+  const jellyfin={search:async()=>[{title:'Film autorisé'}],getItem:async id=>({Id:id,Name:'Film autorisé'}),item:i=>({id:i.Id,title:i.Name,duration:90}),playback:async()=>new URL('http://jellyfin.private/Videos/film/main.m3u8')};
   const fetcher=async url=>{
     if(url.endsWith('/oauth2/token'))return Response.json({access_token:'oauth'});
     if(url.endsWith('/users/@me'))return Response.json({id:user});
@@ -72,7 +77,27 @@ test('MP : vérification Discord, administration et lecture audio protégée san
   assert.equal((await call(path)).status,404);
   const second=await state();assert.equal(second.format,'mp3');assert.notEqual(second.playbackId,first.playbackId);
   await call('/api/music/control',session,{action:'ended',playbackId:first.playbackId});assert.equal((await state()).current.id,'first');
-  users=[guest];now+=15001;
+  const grant=(id=channel,allowed=true)=>call('/api/admin/policy',session,{action:'activityChannel',channelId:id,guildId:null,allowed,revision:access.data.revision});
+  assert.equal((await grant('555555555555555555')).status,403);
+  assert.equal((await grant()).status,200);
+  user=guest;
+  assert.equal((await login({channelId:'555555555555555555'})).status,403);
+  const guestAuth=await login();assert.equal(guestAuth.status,200);const friend=await guestAuth.json();
+  assert.equal(friend.access.admin,false);assert.equal(friend.access.cinema,true);assert.equal(friend.access.music,true);
+  assert.equal((await call('/api/admin',friend.session)).status,403);
+  assert.equal((await call('/api/movies',friend.session)).status,200);
+  const selected=await (await call('/api/room/select',session,{id:'film'})).json();assert.ok(selected.canControl);
+  const joined=await (await call('/api/room',friend.session)).json();assert.equal(joined.item.id,'film');assert.equal(joined.canControl,false);
+  const filmStream=await (await call('/api/room/stream',friend.session,{mediaVersion:selected.mediaVersion})).json();assert.ok(filmStream.url);
+  assert.equal((await call('/api/music/add',friend.session,{kind:'song',id:'first'})).status,200);
+  const guestStream=(await state(friend.session)).stream;assert.ok(guestStream);
+  assert.equal((await grant(channel,false)).status,200);
+  assert.equal((await call('/api/'+guestStream.slice(2))).status,404);
+  assert.equal((await call('/api/'+filmStream.url.slice(2))).status,404);
+  assert.equal((await call('/api/movies',friend.session)).status,401);
+  assert.equal((await login()).status,403);
+  assert.equal((await call('/api/movies',session)).status,200);
+  user=owner;users=[guest];now+=15001;
   assert.equal((await call('/api/'+second.stream.slice(2))).status,403);
   assert.equal((await call('/api/'+second.stream.slice(2))).status,404);
   assert.equal((await call('/api/access',session)).status,401);

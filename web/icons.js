@@ -17,6 +17,7 @@ const shapes={
   trash:[['path',{d:'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5'}]],
   close:[['path',{d:'m6 6 12 12M18 6 6 18'}]],
   left:[['path',{d:'m15 6-6 6 6 6'}]],right:[['path',{d:'m9 6 6 6-6 6'}]],
+  hash:[['path',{d:'M5 9h15M4 15h15M11 4 7 20m11-16-4 16'}]],
   volume:[['path',{d:'M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14'}]],
   mute:[['path',{d:'M3 9h4l5-4v14l-5-4H3zM16 9l5 6m0-6-5 6'}]],
   backTen:[['path',{d:'M4 10a8 8 0 1 1 2 8M4 4v6h6'}]],

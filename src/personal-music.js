@@ -53,7 +53,7 @@ export class PersonalMusic{
   }
   snapshot(){return {current:this.current,queue:this.queue,queueCount:this.queue.length,position:this.position,status:this.status,repeat:this.repeat,hasPrevious:!!this.history.length};}
   transport(){return {personal:true,playbackId:this.ticket,stream:this.ticket?'./audio/'+this.ticket:null,format:this.format,failed:!!this.current&&!this.ticket&&this.format==='mp3'};}
-  close(){this.revoke();}
+  close(){this.control('stop');}
 }
 
 // Browser audio cannot attach a Bearer header. An opaque capability is bound to

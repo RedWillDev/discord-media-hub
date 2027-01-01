@@ -4,7 +4,7 @@ import {randomBytes} from 'node:crypto';
 export const scopes=['bot','cinema','music'];
 export const discordUserId=id=>typeof id==='string'&&/^\d{17,20}$/.test(id);
 const err=(message,status=400)=>Object.assign(new Error(message),{status});
-const fresh=()=>({revision:0,enabled:true,defaults:{bot:true,cinema:true,music:true},users:{},guilds:{},roles:{},updatedBy:null,updatedAt:null});
+const fresh=()=>({revision:0,enabled:true,defaults:{bot:true,cinema:true,music:true},users:{},guilds:{},roles:{},channels:{},activityChannels:{},updatedBy:null,updatedAt:null});
 const rulesValid=rules=>rules&&typeof rules==='object'&&!Array.isArray(rules)&&Object.keys(rules).length===3&&scopes.every(s=>['inherit','allow','deny'].includes(rules[s]));
 const defaultsValid=value=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===3&&scopes.every(s=>typeof value[s]==='boolean');
 function validate(data){
@@ -17,7 +17,16 @@ function validate(data){
     if(!discordUserId(guildId)||!group||typeof group!=='object'||Array.isArray(group))throw err('Rôle invalide.',500);
     for(const [roleId,rules] of Object.entries(group)){if(!discordUserId(roleId)||!rulesValid(rules)||++count>2000)throw err('Rôle invalide.',500);}
   }
-  return {revision:data.revision,enabled:data.enabled,defaults:{...data.defaults},users:structuredClone(data.users),guilds:structuredClone(guilds),roles:structuredClone(roles),updatedBy:discordUserId(data.updatedBy)?data.updatedBy:null,updatedAt:Number.isFinite(data.updatedAt)?data.updatedAt:null};
+  const channels=data.channels??{},activityChannels=data.activityChannels??{};
+  const record=value=>value&&typeof value==='object'&&!Array.isArray(value);
+  if(!record(channels)||Object.keys(channels).length>100||!record(activityChannels)||Object.keys(activityChannels).length>200)throw err('Salons invalides.',500);
+  let channelCount=0;
+  for(const [guildId,group] of Object.entries(channels)){
+    if(!discordUserId(guildId)||!record(group)||typeof group.voice!=='boolean'||typeof group.text!=='boolean'||!record(group.rules))throw err('Salons invalides.',500);
+    for(const [id,rule] of Object.entries(group.rules))if(!discordUserId(id)||!record(rule)||!['text','voice'].includes(rule.kind)||typeof rule.allowed!=='boolean'||++channelCount>5000)throw err('Salon invalide.',500);
+  }
+  for(const [id,guildId] of Object.entries(activityChannels))if(!discordUserId(id)||guildId!==null&&!discordUserId(guildId))throw err('Activity privée invalide.',500);
+  return {revision:data.revision,enabled:data.enabled,defaults:{...data.defaults},users:structuredClone(data.users),guilds:structuredClone(guilds),roles:structuredClone(roles),channels:structuredClone(channels),activityChannels:structuredClone(activityChannels),updatedBy:discordUserId(data.updatedBy)?data.updatedBy:null,updatedAt:Number.isFinite(data.updatedAt)?data.updatedAt:null};
 }
 export class AccessPolicy{
   constructor(path=null,primaryGuildId=null,adminUserId=null){
@@ -28,7 +37,20 @@ export class AccessPolicy{
   isExempt(user){return !!this.adminUserId&&user===this.adminUserId;}
   guildAllowed(guildId){return Object.hasOwn(this.data.guilds,guildId)?this.data.guilds[guildId]:(this.primaryGuildId===null||guildId===this.primaryGuildId);}
   hasRoles(guildId){return Object.keys(this.data.roles[guildId]||{}).length>0;}
-  allowed(user,scope='bot',{guildId=this.primaryGuildId,roleIds=[]}={}){
+  channelAllowed(guildId,channelId,kind='voice'){
+    const group=this.data.channels[guildId];
+    if(!group)return true;
+    const rule=group.rules[channelId];
+    return rule?.kind===kind?rule.allowed:group[kind]===true;
+  }
+  // An Activity without an installed bot can only be shared at an explicitly
+  // approved location. Never bypass known guild bans or unevaluable role rules.
+  externalAllowed(user,guildId,channelId){
+    if(this.isExempt(user))return true;
+    return Object.hasOwn(this.data.activityChannels,channelId)&&this.data.activityChannels[channelId]===guildId&&
+      (guildId===null||this.data.guilds[guildId]!==false&&!this.hasRoles(guildId)&&this.channelAllowed(guildId,channelId,'voice'));
+  }
+  allowed(user,scope='bot',{guildId=this.primaryGuildId,roleIds=[],channelId,channelKind='voice',external=false}={}){
     if(!scopes.includes(scope))return false;
     if(this.isExempt(user))return true;
     const {enabled,defaults,users,roles}=this.data;
@@ -38,7 +60,7 @@ export class AccessPolicy{
       if(roleRules.includes('deny'))return false;if(roleRules.includes('allow'))return true;
       return defaults[s];
     };
-    return enabled&&this.guildAllowed(guildId)&&resolve('bot')&&(scope==='bot'||scopes.includes(scope)&&resolve(scope));
+    return enabled&&(external?this.externalAllowed(user,guildId,channelId):this.guildAllowed(guildId)&&(channelId===undefined||this.channelAllowed(guildId,channelId,channelKind)))&&resolve('bot')&&(scope==='bot'||scopes.includes(scope)&&resolve(scope));
   }
   assert(user,scope='bot',context){if(!this.allowed(user,scope,context))throw err('Accès désactivé par l’administrateur.',403);}
   update(actor,input){
@@ -55,6 +77,18 @@ export class AccessPolicy{
     }else if(input.action==='guild'){
       if(!discordUserId(input.guildId)||typeof input.allowed!=='boolean')throw err('Serveur invalide.');
       next.guilds[input.guildId]=input.allowed;
+    }else if(input.action==='channelDefaults'){
+      if(!discordUserId(input.guildId)||typeof input.voice!=='boolean'||typeof input.text!=='boolean')throw err('Règles de salons invalides.');
+      next.channels[input.guildId]={voice:input.voice,text:input.text,rules:next.channels[input.guildId]?.rules||{}};
+    }else if(input.action==='channel'){
+      if(!discordUserId(input.guildId)||!discordUserId(input.channelId)||!['text','voice'].includes(input.kind)||input.allowed!==null&&typeof input.allowed!=='boolean')throw err('Salon invalide.');
+      const group=next.channels[input.guildId]??={voice:true,text:true,rules:{}};
+      if(input.allowed===null)delete group.rules[input.channelId];
+      else group.rules[input.channelId]={kind:input.kind,allowed:input.allowed};
+    }else if(input.action==='activityChannel'){
+      if(!discordUserId(input.channelId)||typeof input.allowed!=='boolean'||input.guildId!==null&&!discordUserId(input.guildId))throw err('Salon Activity invalide.');
+      if(input.allowed)next.activityChannels[input.channelId]=input.guildId;
+      else delete next.activityChannels[input.channelId];
     }else if(input.action==='role'){
       if(!discordUserId(input.guildId)||!discordUserId(input.roleId)||!rulesValid(input.rules))throw err('Rôle ou règles invalides.');
       next.roles[input.guildId]??={};

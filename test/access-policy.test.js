@@ -46,7 +46,7 @@ test('Administration : propriétaire unique ou ID explicite, jamais un deuxième
 for(const explicit of [false,true])test('HTTP : accès par module et serveur, révocation de liens existants, '+(explicit?'exemption du seul ID configuré':'admin non exempt par défaut'),async t=>{
   const p=new AccessPolicy(null,primary,explicit?owner:null),config={clientId:'123',secret:'private',token:'private',guildId:primary,adminUserId:explicit?owner:'',roleId:'',cinema:true,music:true};
   let user=owner,requestGuild=primary,requestChannel=channel;const calls=[];let roles=[role];
-  const bot={access:p,client:{isReady:()=>true},present:()=>true,authorized:async()=>{},isAdmin:id=>id===owner,accessContext:async(u,c)=>({guildId:c===channel2?second:primary,roleIds:u===guest?roles:[]}),cachedAccessContext:()=>context(),adminGuilds:()=>[{id:primary,primary:true,roles:[{id:role,name:'A'}]},{id:second,primary:false,roles:[{id:role,name:'A'}]}],adminMembers:()=>[],registerGuild:async g=>calls.push(g),applyAccessPolicy:()=>calls.push('policy'),snapshot:()=>({current:null,queue:[],queueCount:0,status:'idle'}),enqueue:async()=>{},control:async()=>{}};
+  const bot={access:p,client:{isReady:()=>true},present:()=>true,authorized:async()=>{},isAdmin:id=>id===owner,accessContext:async(u,c)=>({guildId:c===channel2?second:primary,roleIds:u===guest?roles:[]}),cachedAccessContext:()=>context(),adminGuilds:()=>[{id:primary,primary:true,roles:[{id:role,name:'A'}],channels:[{id:channel,kind:'voice'}]},{id:second,primary:false,roles:[{id:role,name:'A'}],channels:[{id:channel2,kind:'voice'}]}],adminMembers:()=>[],registerGuild:async g=>calls.push(g),applyAccessPolicy:()=>calls.push('policy'),snapshot:()=>({current:null,queue:[],queueCount:0,status:'idle'}),enqueue:async()=>{},control:async()=>{}};
   const jellyfin={search:async()=>[{title:'Film privé'}],getItem:async id=>({Id:id,Name:'Film'}),item:i=>({id:i.Id,title:i.Name,duration:90}),playback:async()=>new URL('http://jellyfin.private/Videos/film/main.m3u8')};
   const fetcher=async url=>{
     if(url.endsWith('/oauth2/token'))return Response.json({access_token:'oauth'});
@@ -80,6 +80,21 @@ for(const explicit of [false,true])test('HTTP : accès par module et serveur, r�
   }
   const chosen=await (await call('/api/room/select',admin,{id:'film'})).json();
   const stream=await (await call('/api/room/stream',listener,{mediaVersion:chosen.mediaVersion})).json();assert.ok(stream.url);
+  assert.equal((await mutate({action:'channel',guildId:primary,channelId:channel2,kind:'voice',allowed:true})).status,400);
+  assert.equal((await mutate({action:'channel',guildId:primary,channelId:channel,kind:'text',allowed:true})).status,400);
+  assert.equal((await call('/api/admin/policy',listener,{revision:p.data.revision,action:'channel',guildId:primary,channelId:channel,kind:'voice',allowed:false})).status,403);
+  assert.equal((await mutate({action:'channel',guildId:primary,channelId:channel,kind:'voice',allowed:false})).status,200);
+  assert.equal((await call('/api/movies',listener)).status,403);
+  assert.equal((await call('/api/music/state',listener)).status,403);
+  assert.equal((await call('/api/'+stream.url.slice(2))).status,404);
+  assert.equal((await call('/api/movies',admin)).status,explicit?200:403);
+  assert.equal((await mutate({action:'channel',guildId:primary,channelId:channel,kind:'voice',allowed:true})).status,200);
+  assert.equal((await call('/api/movies',listener)).status,200);
+  assert.equal((await mutate({action:'channelDefaults',guildId:primary,voice:false,text:true})).status,200);
+  assert.equal((await call('/api/music/state',listener)).status,200);
+  assert.equal((await mutate({action:'channel',guildId:primary,channelId:channel,kind:'voice',allowed:null})).status,200);
+  assert.equal((await call('/api/music/state',listener)).status,403);
+  assert.equal((await mutate({action:'channelDefaults',guildId:primary,voice:true,text:true})).status,200);
   assert.equal((await mutate({action:'user',userId:guest,rules:{...inherit,cinema:'deny'}})).status,200);
   assert.equal((await call('/api/room',listener)).status,403);
   assert.equal((await call('/API/MOVIES',listener)).status,403);

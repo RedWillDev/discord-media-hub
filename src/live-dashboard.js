@@ -12,8 +12,8 @@ export function isMusicDashboard(message,botId,guildId){
 
 // One public live panel per configured guild. Only Discord message IDs are saved.
 export class LiveDashboard {
-  constructor({config,nav,snapshot,path='data/dashboard.json'}) {
-    this.config=config;this.nav=nav;this.snapshot=snapshot;this.path=path;
+  constructor({config,nav,snapshot,canPublish=()=>true,path='data/dashboard.json'}) {
+    this.config=config;this.nav=nav;this.snapshot=snapshot;this.canPublish=canPublish;this.path=path;
     this.message=null;this.last=null;this.coverKey=null;this.coverFile=null;this.attachment=null;
     this.busy=false;this.pending=false;this.closed=false;this.lastEdit=0;
   }
@@ -56,7 +56,8 @@ export class LiveDashboard {
     this.pending=false;this.busy=true;
     const message=this.message;
     try{
-      let state=this.snapshot();
+      const visible=()=>this.canPublish(message)?this.snapshot():{current:null,queue:[],queueCount:0,status:'idle'};
+      let state=visible();
       const key=state.current?(state.current.coverArt||state.current.id):null;
       if(key!==this.coverKey){
         this.coverKey=key;this.coverFile=null;this.attachment=null;
@@ -64,7 +65,7 @@ export class LiveDashboard {
           let cover=null;try {cover=await this.nav.cover(state.current);}catch{}
           if(this.message!==message||this.closed)return;
           this.coverFile=cover;
-          state=this.snapshot();
+          state=visible();
           if((state.current?(state.current.coverArt||state.current.id):null)!==key){this.pending=true;return;}
         }
       }

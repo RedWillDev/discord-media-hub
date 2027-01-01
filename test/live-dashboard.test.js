@@ -54,3 +54,10 @@ test('Navidrome fournit une petite image via authentification privée, jamais so
   const invalid=new Navidrome({url:'http://navidrome:4533',apiKey:'SECRET'},async()=>new Response('not image',{headers:{'content-type':'image/jpeg'}}));assert.equal(await invalid.cover(track),null);
   const large=new Navidrome({url:'http://navidrome:4533',apiKey:'SECRET'},async()=>new Response(new Uint8Array(1024*1024+1),{headers:{'content-type':'image/png'}}));assert.equal(await large.cover(track),null);
 });
+
+test('Le panneau public retire le titre et la pochette si le salon est bloqué à chaud',async()=>{
+  let authorized=true;
+  const {message,edits}=fixture();const live=new LiveDashboard({config,nav:{cover:async()=>({name:'cover.jpg',attachment:Buffer.from('test')})},snapshot:()=>({current:track,status:'playing',position:5,queue:[]}),canPublish:()=>authorized});
+  try{live.register(message,false);await live.refresh();assert.ok(edits[0].files);authorized=false;await live.refresh();assert.deepEqual(edits[1].attachments,[]);assert.ok(JSON.stringify(edits[1]).includes('Aucun morceau en cours'));authorized=true;await live.refresh();assert.ok(edits[2].files);}
+  finally{live.close();}
+});
